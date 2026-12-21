@@ -1,13 +1,14 @@
 /*
  * Voxa Setup — setup.js
- * Language/model picker, aria2c (Entware) download with filemanager2 fallback,
- * config persistence to localStorage, and SSAP launch of the Voxa voice app.
+ * Language / model-size / storage picker, one-time model install flow, and
+ * SSAP launch of the Voxa voice app.
  *
- * Honest note: a webOS TV web app cannot exec arbitrary shell commands, so the
- * exact aria2c command is shown for manual Entware/SSH execution. It downloads
- * the model AND writes /opt/voxa/models/voxa.json — the cross-app config file
- * com.vincedql.voxa reads at startup (localStorage is per-app on webOS, so it
- * cannot carry settings between the two apps).
+ * Reality check (unchanged): a webOS TV web app cannot exec shell commands, so
+ * the app cannot download the model by itself. Instead of dead-ending in an
+ * error, the flow now: 1) checks whether the model is ALREADY installed
+ * (fetch /opt/voxa/models/voxa.json over file://), 2) if not, shows the exact
+ * one-line SSH command to run from the laptop, 3) offers "Check again" once
+ * it's been run, and saves config as soon as the model is detected.
  */
 'use strict';
 
@@ -18,7 +19,7 @@
   const BASE = 'https://github.com/' + RELEASE_OWNER + '/' + RELEASE_REPO
     + '/releases/download/' + RELEASE_TAG + '/';
 
-  // lang -> tier -> {file, size, dir}
+  // lang -> tier -> {file, sizeMB, dir}
   const MODELS = {
     'en-us': {
       small:  { file: 'vosk-model-small-en-us-0.15.zip', sizeMB: 68, dir: 'vosk-model-small-en-us-0.15' },
@@ -50,35 +51,51 @@
     'it-it': 'Italiano',
   };
 
-  const STORAGE_ROOT = '/opt/voxa/models';   // Entware writable root (webOS 22-26)
+  const INTERNAL_ROOT = '/opt/voxa/models';
+  const USB_ROOT = '/tmp/usb/voxa/models';   // common webOS USB automount point
   const CONFIG_KEY = 'voxa.setup';
-  const LANG_KEY = 'voxa.lang';              // read by main.js / voice-worker-bridge.js
+  const LANG_KEY = 'voxa.lang';
 
   // ---------- DOM ----------
   const $ = function (id) { return document.getElementById(id); };
   const pages = {
     pick: $('page-pick'),
     model: $('page-model'),
+    storage: $('page-storage'),
     download: $('page-download'),
-    error: $('page-error'),
   };
   let currentLang = null;
   let currentTier = null;
-  let downloadError = null;
+  let currentStorage = 'internal';
+  let modelReady = false;
 
-  function showPage(name) {
+  function storageRoot() {
+    return currentStorage === 'usb' ? USB_ROOT : INTERNAL_ROOT;
+  }
+
+  // ---------- page switching ----------
+  function showPage(name, crumb) {
     Object.keys(pages).forEach(function (k) {
       pages[k].classList.add('hidden');
       pages[k].classList.remove('fade');
     });
     pages[name].classList.remove('hidden');
+    $('crumb').textContent = crumb || '';
     requestAnimationFrame(function () {
       pages[name].classList.add('fade');
+      // focus the page's first actionable element so the remote works at once
+      const first = pages[name].querySelector('.lang-btn, .model-card, .storage-card, .btn:not(.hidden)');
+      if (first) first.focus();
     });
   }
 
-  function setStatus(text) { $('status').textContent = text; }
-  function setDetail(text) { $('detail').textContent = text; }
+  function setStatus(text, cls) {
+    const el = $('status');
+    el.textContent = text;
+    el.className = 'status' + (cls ? ' ' + cls : '');
+  }
+  function setDetail(text) { $('detail').textContent = text || ''; }
+  function setNote(text) { $('note').textContent = text || ''; }
   function setPct(n) {
     $('progress-fill').style.width = n + '%';
     $('pct').textContent = n + '%';
@@ -104,8 +121,7 @@
       });
       grid.appendChild(btn);
     });
-    // default select English
-    grid.children[0] && grid.children[0].click();
+    if (grid.children[0]) grid.children[0].click();
   }
 
   // ---------- UI: model grid ----------
@@ -117,32 +133,71 @@
       const m = byLang[tier];
       const card = document.createElement('div');
       card.className = 'model-card';
+      card.setAttribute('tabindex', '0');
+      card.setAttribute('role', 'button');
       card.innerHTML =
         '<div class="model-tier">' + tier.toUpperCase() + '</div>'
         + '<div class="model-name">' + m.file + '</div>'
-        + '<div class="model-size">~' + m.sizeMB + ' MB</div>'
-        + '<div class="model-dir small">' + STORAGE_ROOT + '/' + m.dir + '</div>';
-      card.addEventListener('click', function () {
+        + '<div class="model-size">~' + m.sizeMB + ' MB download</div>'
+        + '<div class="model-dir">' + storageRoot() + '/' + m.dir + '</div>';
+      const select = function () {
         document.querySelectorAll('.model-card').forEach(function (c) {
           c.classList.remove('selected');
         });
         card.classList.add('selected');
         currentTier = tier;
         $('btn-download').disabled = false;
+      };
+      card.addEventListener('click', select);
+      card.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(); }
       });
       grid.appendChild(card);
     });
-    grid.children[0] && grid.children[0].click();
+    if (grid.children[0]) grid.children[0].click();
+  }
+
+  // ---------- UI: storage grid ----------
+  function buildStorageGrid() {
+    const grid = $('storage-grid');
+    grid.innerHTML = '';
+    const m = MODELS[currentLang][currentTier];
+    const options = [
+      { key: 'internal', title: 'Internal storage', desc: 'Always available. Recommended for small models.', path: INTERNAL_ROOT },
+      { key: 'usb', title: 'USB drive', desc: 'Required for medium models (~1 GB+). Plug the drive in and keep it connected.', path: USB_ROOT },
+    ];
+    options.forEach(function (opt) {
+      const card = document.createElement('div');
+      card.className = 'storage-card';
+      card.setAttribute('tabindex', '0');
+      card.setAttribute('role', 'button');
+      card.innerHTML =
+        '<div class="storage-title">' + opt.title + '</div>'
+        + '<div class="storage-desc">' + opt.desc + '</div>'
+        + '<div class="storage-path">' + opt.path + '</div>';
+      const select = function () {
+        document.querySelectorAll('.storage-card').forEach(function (c) {
+          c.classList.remove('selected');
+        });
+        card.classList.add('selected');
+        currentStorage = opt.key;
+        $('btn-start').disabled = false;
+      };
+      card.addEventListener('click', select);
+      card.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(); }
+      });
+      grid.appendChild(card);
+    });
+    if (grid.children[0]) grid.children[0].click();
   }
 
   // ---------- tiny SSAP client (launch only) ----------
   const Ssap = (function () {
     let ws = null;
     let clientKey = null;
-    let queue = [];
-    let sending = false;
-    let connectedResolve = null;
     let connected = false;
+    let connectedResolve = null;
 
     function connect() {
       return new Promise(function (resolve, reject) {
@@ -150,17 +205,14 @@
         connectedResolve = resolve;
         try {
           ws = new WebSocket('ws://127.0.0.1:3000', 'luna-websocket');
-          ws.onopen = onOpen;
+          ws.onopen = function () {
+            sendRaw({ type: 'register', id: 1 }, true);
+          };
           ws.onmessage = onMessage;
-          ws.onerror = function () { reject(new Error('ssap connect failed')); };
+          ws.onerror = function () { reject(new Error('SSAP connect failed')); };
           ws.onclose = function () { connected = false; };
         } catch (err) { reject(err); }
       });
-    }
-
-    function onOpen() {
-      // registration handshake
-      sendRaw({ type: 'register', id: 1 }, true);
     }
 
     function onMessage(evt) {
@@ -168,45 +220,31 @@
       try { msg = JSON.parse(evt.data); } catch (e) { return; }
       if (msg.type === 'registered' && msg.clientKey) {
         clientKey = msg.clientKey;
-        localStorage.setItem('voxa.clientKey', clientKey);
+        try { localStorage.setItem('voxa.clientKey', clientKey); } catch (e) {}
         connected = true;
-        if (connectedResolve) connectedResolve();
+        if (connectedResolve) { connectedResolve(); connectedResolve = null; }
       }
-      resolveQueued(msg);
+      if (msg && typeof msg.id === 'number' && pending[msg.id]) {
+        const p = pending[msg.id];
+        delete pending[msg.id];
+        if (msg.error) p.reject(new Error(msg.error.errorMessage || 'SSAP error'));
+        else p.resolve(msg);
+      }
     }
+
+    const pending = {};
 
     function sendRaw(payload, noQueue) {
       return new Promise(function (resolve, reject) {
-        const item = { payload: payload, resolve: resolve, reject: reject,
-          id: payload.id || Date.now() };
-        if (noQueue || !sending) flush([item]);
-        else queue.push(item);
+        pending[payload.id] = { resolve: resolve, reject: reject };
+        ws.send(JSON.stringify(payload));
+        setTimeout(function () {
+          if (pending[payload.id]) {
+            delete pending[payload.id];
+            reject(new Error('SSAP timeout'));
+          }
+        }, 5000);
       });
-    }
-
-    function flush(items) {
-      sending = true;
-      const next = items.shift();
-      ws.send(JSON.stringify(next.payload));
-      // response resolves via resolveQueued; flush continues there
-    }
-
-    function resolveQueued(msg) {
-      // match response to queued call by id / subscription
-      if (msg && typeof msg.id === 'number') {
-        const idx = queue.findIndex(function (q) { return q.id === msg.id; });
-        if (idx >= 0) {
-          const item = queue[idx];
-          queue.splice(idx, 1);
-          if (msg.error) item.reject(new Error(msg.error.errorMessage || 'ssap error'));
-          else item.resolve(msg);
-        }
-      }
-      if (sending && queue.length) {
-        flush(queue);
-      } else {
-        sending = false;
-      }
     }
 
     return {
@@ -221,7 +259,6 @@
           });
         });
       },
-      isConnected: function () { return connected; },
     };
   })();
 
@@ -232,80 +269,85 @@
       tier: tier,
       modelPath: modelPath,
       downloadedAt: new Date().toISOString(),
-      storageRoot: STORAGE_ROOT,
+      storageRoot: modelPath.replace(/\/[^/]+$/, ''),
     };
     try { localStorage.setItem(CONFIG_KEY, JSON.stringify(cfg)); } catch (e) {}
     try { localStorage.setItem(LANG_KEY, lang); } catch (e) {}
     try { localStorage.setItem('voxa.modelPath', modelPath); } catch (e) {}
   }
 
-  // ---------- download orchestration ----------
-  function aria2cUrl(lang, tier) {
-    const m = MODELS[lang][tier];
-    return BASE + m.file;
+  // ---------- model detection + install flow ----------
+  function checkModelAlreadyInstalled() {
+    // main app reads this same file; if it parses, the model is in place
+    const m = MODELS[currentLang][currentTier];
+    return fetch('file://' + storageRoot() + '/voxa.json', { cache: 'no-store' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (cfg) {
+        if (cfg && cfg.modelPath) return cfg;
+        return null;
+      })
+      .catch(function () { return null; });
   }
 
-  function aria2cCommand(lang, tier) {
+  function sshCommand(lang, tier) {
     const m = MODELS[lang][tier];
-    const url = aria2cUrl(lang, tier);
+    const url = BASE + m.file;
+    const root = storageRoot();
     // voxa.json is the cross-app config: localStorage is per-app on webOS, so
-    // com.vincedql.voxa cannot read this app's keys — it fetches this file
-    // instead (same file:// mechanism it uses to load the model).
+    // com.vincedql.voxa cannot read this app's keys — it fetches this file.
     const cfg = "printf '%s' '{\"lang\":\"" + lang + "\",\"tier\":\"" + tier
-      + "\",\"modelPath\":\"" + STORAGE_ROOT + "/" + m.dir
-      + "\"}' > " + STORAGE_ROOT + "/voxa.json";
-    return 'mkdir -p ' + STORAGE_ROOT + ' && aria2c -c -x 4 -s 4 -o ' + m.file
-      + ' -d ' + STORAGE_ROOT + ' ' + url + ' && unzip -o ' + STORAGE_ROOT + '/' + m.file
-      + ' -d ' + STORAGE_ROOT + ' && rm ' + STORAGE_ROOT + '/' + m.file + ' && ' + cfg;
+      + "\",\"modelPath\":\"" + root + "/" + m.dir
+      + "\"}' > " + root + "/voxa.json";
+    return 'mkdir -p ' + root + ' && aria2c -c -x 4 -s 4 -d ' + root + ' -o ' + m.file
+      + ' "' + url + '" && unzip -o ' + root + '/' + m.file + ' -d ' + root
+      + ' && rm -f ' + root + '/' + m.file + ' && ' + cfg;
   }
 
-  function filemanager2Command(lang, tier) {
-    const m = MODELS[lang][tier];
-    return 'Open filemanager2, navigate to ' + BASE + m.file
-      + ', download to ' + STORAGE_ROOT + ', then unzip into ' + STORAGE_ROOT + '/';
+  function attemptSetup(lang, tier) {
+    modelReady = false;
+    $('btn-launch').classList.add('hidden');
+    $('btn-recheck').disabled = true;
+    setStatus('Checking for an existing model…');
+    setDetail('');
+    setNote('');
+    setPct(0);
+
+    checkModelAlreadyInstalled().then(function (cfg) {
+      if (cfg) {
+        modelReady = true;
+        saveConfig(cfg.lang || lang, cfg.tier || tier, cfg.modelPath);
+        setPct(100);
+        setStatus('Model found — Voxa is ready!', 'ok');
+        setDetail('Using model at ' + cfg.modelPath);
+        $('btn-launch').classList.remove('hidden');
+        $('btn-launch').focus();
+        return;
+      }
+      // no model: show the exact one-liner to run from the laptop
+      setStatus('One-time download needed');
+      setDetail('');
+      const pre = document.createElement('pre');
+      pre.className = 'cmd';
+      pre.textContent = sshCommand(lang, tier);
+      $('detail').innerHTML = '';
+      $('detail').appendChild(pre);
+      setNote('Voxa cannot download over 1 GB by itself on webOS. Run the command above '
+        + 'from your laptop (ssh root@TV-IP, or the repo\'s install.sh), then press '
+        + '"Check again". Or run it with filemanager2 on the TV: download '
+        + BASE + m_file(lang, tier) + ' to ' + storageRoot() + ' and unzip there.');
+      $('btn-recheck').disabled = false;
+      $('btn-recheck').focus();
+    });
   }
 
-  function attemptDownload(lang, tier) {
-    const cmd = aria2cCommand(lang, tier);
-    showManual(cmd);
-  }
+  function m_file(lang, tier) { return MODELS[lang][tier].file; }
 
-  function showManual(cmd) {
-    downloadError = 'shell-service-unavailable';
-    setStatus('Entware aria2c not reachable from this app.');
-    setDetail('Run this on the TV via SSH / Entware, then click "Redownload":');
-    var pre = document.createElement('pre');
-    pre.style.whiteSpace = 'pre-wrap';
-    pre.style.wordBreak = 'break-all';
-    pre.style.fontSize = '12px';
-    pre.style.margin = '12px 0';
-    pre.textContent = cmd;
-    var container = $('detail');
-    container.innerHTML = '';
-    container.appendChild(pre);
-    $('note').textContent = 'Fallback: filemanager2 -> ' + filemanager2Command(currentLang, currentTier);
-    $('btn-redownload').classList.remove('hidden');
-    $('btn-launch').classList.remove('hidden');
-    showPage('error');
-  }
-
-  function finishDownload(lang, tier) {
-    const m = MODELS[lang][tier];
-    const modelPath = STORAGE_ROOT + '/' + m.dir;
-    saveConfig(lang, tier, modelPath);
-    setStatus('Model ready at ' + modelPath);
-    setDetail('Voxa will use this offline model for voice commands.');
-    setPct(100);
-    $('btn-launch').classList.remove('hidden');
-    showPage('download');
-  }
-
-    // ---------- launch ----------
+  // ---------- launch ----------
   function launchVoxa() {
     Ssap.launchApp('com.vincedql.voxa').then(function () {
       // app is opening; setup can close
     }).catch(function (err) {
-      setStatus('Could not launch Voxa: ' + (err && err.message));
+      setStatus('Could not launch Voxa: ' + (err && err.message), 'error');
     });
   }
 
@@ -313,45 +355,118 @@
   function init() {
     buildLangGrid();
     buildModelGrid();
+    buildStorageGrid();
 
     $('btn-next').addEventListener('click', function () {
       if (!currentLang) return;
       $('btn-next').disabled = true;
-      showPage('model');
+      showPage('model', LABELS[currentLang] + '  ›');
       buildModelGrid();
     });
 
     $('btn-back').addEventListener('click', function () {
+      $('btn-next').disabled = false;
       showPage('pick');
     });
 
     $('btn-download').addEventListener('click', function () {
       if (!currentLang || !currentTier) return;
       $('btn-download').disabled = true;
-      showPage('download');
-      attemptDownload(currentLang, currentTier);
+      showPage('storage', LABELS[currentLang] + '  ›  ' + currentTier.toUpperCase() + '  ›');
+      buildStorageGrid();
+    });
+
+    $('btn-storage-back').addEventListener('click', function () {
+      $('btn-download').disabled = false;
+      showPage('model', LABELS[currentLang] + '  ›');
+    });
+
+    $('btn-start').addEventListener('click', function () {
+      if (!currentLang || !currentTier) return;
+      showPage('download', LABELS[currentLang] + '  ›  ' + currentTier.toUpperCase());
+      attemptSetup(currentLang, currentTier);
+    });
+
+    $('btn-recheck').addEventListener('click', function () {
+      attemptSetup(currentLang, currentTier);
     });
 
     $('btn-launch').addEventListener('click', launchVoxa);
 
-    $('btn-redownload').addEventListener('click', function () {
-      $('btn-redownload').classList.add('hidden');
-      $('btn-launch').classList.add('hidden');
-      showPage('download');
-      attemptDownload(currentLang, currentTier);
+    // Save config from the last known good selection when user presses Back
+    // out of the download page — keeps main app working even if setup aborted.
+    window.addEventListener('keydown', function (e) {
+      // webOS remotes: 13=OK/Enter, 37-40=DPAD, 461=Back button
+      const ARROWS = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+      if (ARROWS[e.key] || (e.keyCode >= 37 && e.keyCode <= 40)) {
+        e.preventDefault();
+        moveFocus(ARROWS[e.key] || { 37: 'left', 38: 'up', 39: 'right', 40: 'down' }[e.keyCode]);
+        return;
+      }
+      if (e.key === 'Enter' || e.keyCode === 13) {
+        const el = document.activeElement;
+        if (el && (el.classList.contains('model-card') || el.classList.contains('storage-card'))) {
+          e.preventDefault();
+          el.click();
+        }
+      }
+      if (e.keyCode === 461 || e.key === 'GoBack' || e.key === 'Backspace') {
+        // remote Back button: walk backwards through the wizard
+        e.preventDefault();
+        if (!pages.download.classList.contains('hidden')) {
+          $('btn-storage-back').click();
+        } else if (!pages.storage.classList.contains('hidden')) {
+          $('btn-back').click();
+        } else if (!pages.model.classList.contains('hidden')) {
+          $('btn-back').click();
+        }
+      }
     });
 
-    $('btn-err-retry').addEventListener('click', function () {
-      showPage('download');
-      attemptDownload(currentLang, currentTier);
-    });
+    // Spatial navigation: on an arrow press, move focus to the nearest
+    // focusable element in that direction (remote DPAD has no mouse cursor).
+    function focusables() {
+      const visible = Array.prototype.filter.call(
+        document.querySelectorAll('button, .model-card, .storage-card'),
+        function (el) {
+          return !el.classList.contains('hidden')
+            && el.offsetParent !== null
+            && !el.disabled;
+        });
+      return visible;
+    }
 
-    $('btn-err-ignore').addEventListener('click', function () {
-      // save config anyway and launch
-      const m = MODELS[currentLang][currentTier];
-      saveConfig(currentLang, currentTier, STORAGE_ROOT + '/' + m.dir);
-      launchVoxa();
-    });
+    function moveFocus(dir) {
+      const el = document.activeElement;
+      if (!el || el === document.body) {
+        const first = focusables()[0];
+        if (first) first.focus();
+        return;
+      }
+      const from = el.getBoundingClientRect();
+      const cx = from.left + from.width / 2;
+      const cy = from.top + from.height / 2;
+      let best = null;
+      let bestScore = Infinity;
+      focusables().forEach(function (cand) {
+        if (cand === el) return;
+        const r = cand.getBoundingClientRect();
+        const nx = r.left + r.width / 2;
+        const ny = r.top + r.height / 2;
+        const dx = nx - cx;
+        const dy = ny - cy;
+        // primary axis distance; elements behind are heavily penalized
+        let primary, cross;
+        if (dir === 'left')  { primary = -dx; cross = Math.abs(dy); }
+        if (dir === 'right') { primary = dx;  cross = Math.abs(dy); }
+        if (dir === 'up')    { primary = -dy; cross = Math.abs(dx); }
+        if (dir === 'down')  { primary = dy;  cross = Math.abs(dx); }
+        if (primary <= 0) return;
+        const score = primary + cross * 2.5;
+        if (score < bestScore) { bestScore = score; best = cand; }
+      });
+      if (best) best.focus();
+    }
   }
 
   window.VoxaSetup = { init: init };

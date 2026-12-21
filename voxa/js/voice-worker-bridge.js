@@ -42,30 +42,38 @@
   // localStorage is per-app on webOS, so the setup app's keys are invisible
   // here. The setup app's aria2c command writes /opt/voxa/models/voxa.json
   // instead; this app fetches it over file:// (same mechanism as the model).
-  const CONFIG_URL = 'file:///opt/voxa/models/voxa.json';
+  const CONFIG_URLS = [
+    'file:///opt/voxa/models/voxa.json',     // internal storage (Setup default)
+    'file:///tmp/usb/voxa/models/voxa.json', // USB drive (medium models)
+  ];
   let configLoaded = null;
 
   function loadConfig() {
     if (configLoaded) return configLoaded;
     configLoaded = new Promise(function (resolve) {
-      try {
-        const xhr = new XMLHttpRequest();
-        xhr.open('GET', CONFIG_URL, true);
-        xhr.onload = function () {
-          try {
-            const cfg = JSON.parse(xhr.responseText);
-            if (cfg && cfg.modelPath) {
-              localStorage.setItem('voxa.modelPath', cfg.modelPath);
-              if (cfg.lang) localStorage.setItem('voxa.lang', cfg.lang);
-              resolve(cfg);
-              return;
-            }
-          } catch (e) { /* fall through */ }
-          resolve(null);
-        };
-        xhr.onerror = function () { resolve(null); };
-        xhr.send(null);
-      } catch (e) { resolve(null); }
+      let idx = 0;
+      const tryNext = function () {
+        if (idx >= CONFIG_URLS.length) { resolve(null); return; }
+        try {
+          const xhr = new XMLHttpRequest();
+          xhr.open('GET', CONFIG_URLS[idx++], true);
+          xhr.onload = function () {
+            try {
+              const cfg = JSON.parse(xhr.responseText);
+              if (cfg && cfg.modelPath) {
+                localStorage.setItem('voxa.modelPath', cfg.modelPath);
+                if (cfg.lang) localStorage.setItem('voxa.lang', cfg.lang);
+                resolve(cfg);
+                return;
+              }
+            } catch (e) { /* fall through */ }
+            tryNext();
+          };
+          xhr.onerror = function () { tryNext(); };
+          xhr.send(null);
+        } catch (e) { tryNext(); }
+      };
+      tryNext();
     });
     return configLoaded;
   }

@@ -6,7 +6,6 @@
 <title>Voxa Setup</title>
 <link rel="stylesheet" href="css/setup.css">
 <style>
-  .blur { filter: blur(2px); transition: filter 0.2s ease; }
   .fade { animation: voxa-fadein 0.25s ease forwards; }
   @keyframes voxa-fadein { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 </style>
@@ -18,12 +17,13 @@
       <div class="orb icon">V</div>
       <div class="wordmark">Voxa <span class="sub">Setup</span></div>
     </div>
+    <div class="crumb" id="crumb"></div>
   </header>
 
   <main class="page fade" id="page-pick">
     <h1 class="page-title">Choose your language</h1>
     <div class="card">
-      <p class="hint">This downloads the Vosk offline voice model once (~50 MB) and keeps it on the TV.</p>
+      <p class="hint">Voxa recognises speech fully offline. Pick the language you will speak to the TV. Use the <b>arrow keys</b> on your remote, press <b>OK</b> to select.</p>
       <div class="lang-grid" id="lang-grid"></div>
     </div>
     <div class="actions">
@@ -34,7 +34,7 @@
   <main class="page hidden" id="page-model">
     <h1 class="page-title">Choose model size</h1>
     <div class="card">
-      <p class="hint">Small models fit in ~60 MB; medium models transcribe more accurately at ~150 MB.</p>
+      <p class="hint">Small models are quick to install and fine for short commands. Medium models are more accurate but much larger — they need a USB drive or lots of free space.</p>
       <div class="model-grid" id="model-grid"></div>
     </div>
     <div class="actions">
@@ -43,34 +43,32 @@
     </div>
   </main>
 
-  <main class="page hidden" id="page-download">
-    <h1 class="page-title">Downloading model</h1>
+  <main class="page hidden" id="page-storage">
+    <h1 class="page-title">Where should the model live?</h1>
     <div class="card">
-      <div class="status" id="status">Preparing…</div>
-      <div class="progress-wrap">
+      <p class="hint">Internal storage is recommended — it is always mounted. USB is only needed for large medium-tier models.</p>
+      <div class="storage-grid" id="storage-grid"></div>
+    </div>
+    <div class="actions">
+      <button class="btn btn-ghost" id="btn-storage-back">← Back</button>
+      <button class="btn btn-primary" id="btn-start">Set up model →</button>
+    </div>
+  </main>
+
+  <main class="page hidden" id="page-download">
+    <h1 class="page-title">Model setup</h1>
+    <div class="card">
+      <div class="status" id="status">Checking…</div>
+      <div class="progress-wrap" id="progress-row">
         <div class="progress-bar"><div class="progress-fill" id="progress-fill"></div></div>
         <div class="pct" id="pct">0%</div>
       </div>
       <div class="detail" id="detail"></div>
-      <div class="note small" id="note">
-        Entware's aria2c is used first; filemanager2 is the fallback if aria2c is not installed.
-      </div>
+      <div class="note" id="note"></div>
     </div>
     <div class="actions">
-      <button class="btn btn-primary hidden" id="btn-launch">Launch Voxa</button>
-      <button class="btn btn-ghost hidden" id="btn-redownload">Redownload</button>
-    </div>
-  </main>
-
-  <main class="page hidden" id="page-error">
-    <h1 class="page-title">Download failed</h1>
-    <div class="card">
-      <div class="status error" id="err-msg">—</div>
-      <div class="detail" id="err-detail"></div>
-    </div>
-    <div class="actions">
-      <button class="btn btn-ghost" id="btn-err-retry">Try again</button>
-      <button class="btn btn-primary" id="btn-err-ignore">Skip and launch</button>
+      <button class="btn btn-ghost" id="btn-recheck" disabled>Check again</button>
+      <button class="btn btn-primary hidden" id="btn-launch">Launch Voxa →</button>
     </div>
   </main>
 </div>
