@@ -225,9 +225,17 @@
 
   // ---------- launch entry ----------
   window.addEventListener('load', function () {
-    // First run: need SSAP pairing (TV shows the prompt). After that
-    // the client-key in localStorage makes connect() silent.
-    startSession();
+    // First run: the setup wizard / home screen owns the display until a
+    // voice model is configured. Once configured (or after wizard
+    // completion), hand over to the voice session.
+    const setup = window.VoxaSetup;
+    setup.init({
+      onReady: function () {
+        // First run: need SSAP pairing (TV shows the prompt). After that
+        // the client-key in localStorage makes connect() silent.
+        startSession();
+      },
+    });
   });
 
   // Relaunch while already running (mic pressed again): restart session
