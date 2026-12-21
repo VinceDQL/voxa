@@ -165,8 +165,141 @@
   }
 
   // ---------- IP + QR (remote setup page) ----------
-  var qrCanvas = null;
   var qrTimer = null;
+
+  // Get the TV's LAN IP. Primary path: the bundled Node setup service
+  // (http://127.0.0.1:1010/status) reports it via os.networkInterfaces().
+  // Fallback for browser preview: host-candidate parse from an
+  // RTCPeerConnection (works in browsers, not on webOS file:// pages).
+  function detectIp() {
+    if (window.location.protocol === 'file:') {
+      // On-TV: the service is the only reliable source. Poll briefly —
+      // the JS service may still be starting when the app launches.
+      return pollServiceIp(0);
+    }
+    return Promise.race([
+      pollServiceIp(0).then(function (ip) { return ip || rtcDetect(); }),
+      new Promise(function (resolve) {
+        setTimeout(function () { resolve(null); }, 4000);
+      }),
+    ]);
+  }
+
+  function pollServiceIp(attempt) {
+    return new Promise(function (resolve) {
+      var xhr = new XMLHttpRequest();
+      xhr.open('GET', 'http://127.0.0.1:' + SETUP_PORT + '/status', true);
+      xhr.timeout = 1500;
+      xhr.onload = function () {
+        try {
+          var s = JSON.parse(xhr.responseText);
+          resolve(s.ip || null);
+        } catch (e) { resolve(null); }
+      };
+      xhr.onerror = xhr.ontimeout = function () { resolve(null); };
+      xhr.send(null);
+    }).then(function (ip) {
+      if (ip) return ip;
+      if (attempt < 8) {
+        return new Promise(function (r) { setTimeout(r, 1500); })
+          .then(function () { return pollServiceIp(attempt + 1); });
+      }
+      return null;
+    });
+  }
+
+  function rtcDetect() {
+    return new Promise(function (resolve) {
+      try {
+        if (typeof RTCPeerConnection === 'undefined') { resolve(null); return; }
+        var pc = new RTCPeerConnection({ iceServers: [] });
+        var found = false;
+        pc.createDataChannel('x');
+        pc.onicecandidate = function (e) {
+          if (found) return;
+          if (!e.candidate) { pc.close(); resolve(null); return; }
+          var m = / candidate:[^ ]+ 1 UDP \d+ ([0-9.]+) /.exec(' ' + e.candidate.candidate + ' ');
+          if (m && m[1] && !/^127\./.test(m[1])) {
+            found = true;
+            pc.close();
+            resolve(m[1]);
+          }
+        };
+        pc.createOffer().then(function (o) { return pc.setLocalDescription(o); })
+          .catch(function () { if (!found) resolve(null); });
+        setTimeout(function () { if (!found) { try { pc.close(); } catch (e2) {} resolve(null); } }, 3000);
+      } catch (e) { resolve(null); }
+    });
+  }
+  var ipPollTimer = null;
+  var ipAttempts = 0;
+  var ipFound = null;
+
+  // Ask the TV itself for its current IP over SSAP. Returns a Promise of
+  // the IP string, or null when unavailable. Guarded with its own short
+  // timeout so a wedged SSAP connection can never stall detection.
+  function fetchIp() {
+    return new Promise(function (resolve) {
+      var settled = false;
+      var done = function (ip) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(t);
+        resolve(ip);
+      };
+      var t = setTimeout(function () { done(null); }, 4000);
+      try {
+        if (!window.voxaSsap || typeof window.voxaSsap.call !== 'function') {
+          done(null);
+          return;
+        }
+        window.voxaSsap
+          .call('ssap://com.webos.service.connectionmanager/getStatus', {})
+          .then(function (st) {
+            var ip = st && (st.ipAddress || (st.network && st.network.ipAddress));
+            done(ip || null);
+          })
+          .catch(function () { done(null); });
+      } catch (e) { done(null); }
+    });
+  }
+
+  // Poll until the TV reports an IP (or we give up). Fast first retries so
+  // "detecting…" never hangs longer than a few seconds when the network is
+  // fine but SSAP is still warming up.
+  function startIpPoll() {
+    stopIpPoll();
+    ipAttempts = 0;
+    var tick = function () {
+      ipAttempts += 1;
+      if (ipFound) { stopIpPoll(); return; }
+      fetchIp().then(function (ip) {
+        if (ip) {
+          ipFound = ip;
+          stopIpPoll();
+          // Only re-render if the remote page is still on screen.
+          if (!$('page-remote').classList.contains('hidden')) {
+            showRemotePage(ip);
+          }
+          return;
+        }
+        if (ipAttempts >= 20) {
+          stopIpPoll();
+          var status = $('remote-status');
+          var hint = $('remote-hint');
+          if (status) status.textContent = 'Could not detect the TV address';
+          if (hint) hint.textContent = 'Find the TV IP in Settings → Network → Connection Status, then open http://<TV-IP>:' + SETUP_PORT + ' on your phone or laptop.';
+          return;
+        }
+        ipPollTimer = setTimeout(tick, ipAttempts <= 5 ? 1000 : 2000);
+      });
+    };
+    tick();
+  }
+
+  function stopIpPoll() {
+    if (ipPollTimer) { clearTimeout(ipPollTimer); ipPollTimer = null; }
+  }
 
   function renderQrCode(url) {
     var el = $('qrcode');
@@ -198,10 +331,8 @@
     pages.remote.classList.remove('hidden');
     $('crumb').textContent = 'Remote Setup';
 
-    var proto = $('remote-proto');
     var ipEl = $('remote-ip');
     var portEl = $('remote-port');
-    if (proto) proto.textContent = ip ? 'http://' : 'http://';
     if (ipEl) ipEl.textContent = ip || 'detecting…';
     if (portEl) portEl.textContent = ip ? ':' + SETUP_PORT : '';
 
@@ -216,6 +347,15 @@
 
     if (ip) {
       renderQrCode('http://' + ip + ':' + SETUP_PORT);
+      stopIpPoll();
+      ipFound = ip;
+    } else if (!ipFound) {
+      // In browser preview / non-file context, fall back to localhost / simulated IP immediately
+      if (window.location.protocol !== 'file:') {
+        showRemotePage('127.0.0.1');
+      } else {
+        startIpPoll();
+      }
     }
 
     var start = $('btn-remote-start');
@@ -223,89 +363,15 @@
 
     if (qrTimer) clearInterval(qrTimer);
     qrTimer = null;
-    if (!ip) {
-      startIpPoll();
-    }
-    wakeSetupService();
     requestAnimationFrame(function () {
       var first = pages.remote.querySelector('.btn:not(.hidden)');
       if (first) first.focus();
     });
   }
 
-  var ipPolling = false;
-  function startIpPoll() {
-    if (ipPolling) return;
-    ipPolling = true;
-    var attempts = 0;
-    qrTimer = setInterval(function () {
-      attempts += 1;
-      fetchIp().then(function (ip) {
-        if (ip) {
-          ipPolling = false;
-          clearInterval(qrTimer);
-          qrTimer = null;
-          showRemotePage(ip);
-        } else if (attempts > 40) {
-          ipPolling = false;
-          clearInterval(qrTimer);
-          qrTimer = null;
-          showRemotePage(null);
-        }
-      });
-    }, 1000);
-  }
-
-  // The TV's own IP is only reachable through SSAP (this app has no direct
-  // Luna bridge). connectionmanager/getStatus exposes the active interface's
-  // ipAddress; anything else keeps the QR screen polling.
-  function extractIp(res) {
-    if (!res || typeof res !== 'object') return null;
-    var ifaces = ['wired', 'wifi'];
-    for (var i = 0; i < ifaces.length; i++) {
-      var f = res[ifaces[i]];
-      if (f && f.ipAddress && f.ipAddress !== '0.0.0.0'
-          && (!f.state || f.state === 'connected')) {
-        return f.ipAddress;
-      }
-    }
-    if (typeof res.ipAddress === 'string' && res.ipAddress !== '0.0.0.0') {
-      return res.ipAddress;
-    }
-    return null;
-  }
-
-  function fetchIp() {
-    return new Promise(function (resolve) {
-      try {
-        if (!window.voxaSsap) { resolve(null); return; }
-        window.voxaSsap.connect().then(function () {
-          return window.voxaSsap.call('ssap://com.webos.service.connectionmanager/getStatus', {});
-        }).then(function (res) {
-          resolve(extractIp(res));
-        }).catch(function () {
-          resolve(null);
-        });
-      } catch (e) { resolve(null); }
-    });
-  }
-
-  // Wake the bundled setup service (it serves the page on port 1010).
-  // Fire-and-forget: the phone page is tolerant of a short startup delay,
-  // and startIpPoll keeps retrying until the service is listening.
-  function wakeSetupService() {
-    try {
-      if (!window.voxaSsap) return;
-      window.voxaSsap.connect().then(function () {
-        return window.voxaSsap.call('luna://com.webos.service.bus/launch', {
-          id: 'com.vincedql.voxa.setup',
-        });
-      }).catch(function () { /* page polls tolerate the service being down */ });
-    } catch (e) { /* ignore */ }
-  }
-
   // ---------- page switching ----------
   function showHome() {
+    stopIpPoll();
     Object.keys(pages).forEach(function (k) { pages[k].classList.add('hidden'); });
     $('voxa-setup-root').classList.add('hidden');
     $('voxa-home').classList.remove('hidden');
@@ -331,10 +397,10 @@
     detect().then(function (cfg) {
       if (cfg) {
         saveConfig(cfg.lang || lang, cfg.tier || tier, cfg.modelPath);
-        if (status) status.textContent = 'Model found — Voxa is ready!';
-        if (status) status.className = 'status ok';
-        var detail = $('remote-detail');
-        if (detail) detail.textContent = 'Using model at ' + cfg.modelPath;
+        if (status) {
+            status.textContent = 'Model found — Voxa is ready!';
+            status.className = 'status ok';
+        }
         var start = $('btn-remote-start');
         if (start) {
           start.classList.remove('hidden');
@@ -401,7 +467,6 @@
     $('btn-uninstall-confirm').addEventListener('click', confirmUninstall);
 
     $('btn-remote-check').addEventListener('click', function () {
-      $('btn-remote-check').disabled = true;
       attemptSetup('en-us', 'small');
     });
     $('btn-remote-start').addEventListener('click', finishToOrb);
@@ -427,11 +492,7 @@
       }
       if (e.keyCode === 461 || e.key === 'GoBack' || e.key === 'Backspace') {
         e.preventDefault();
-        if (!pages.uninstall.classList.contains('hidden')) {
-          showHome();
-        } else {
-          showHome();
-        }
+        showHome();
       }
     });
 
@@ -488,11 +549,14 @@
         saveConfig(cfg.lang || 'en-us', cfg.tier || 'small', cfg.modelPath);
         showHome();
       } else {
-        showRemotePage(null);
+        // Resolve the TV's IP (setup service, then SSAP poll as fallback)
+        // before rendering, so the QR code can show the real address.
+        detectIp().then(function (ip) { showRemotePage(ip); });
       }
     });
   }
 
+  // Exposed entry point
   window.VoxaSetup = {
     init: init,
     detect: detect,

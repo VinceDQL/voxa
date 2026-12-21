@@ -16,6 +16,7 @@ const Service = require('webos-service');
 const http = require('http');
 const https = require('https');
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawn } = require('child_process');
 
@@ -257,7 +258,7 @@ const server = http.createServer(function (req, res) {
     return;
   }
   if (req.method === 'GET' && urlPath === '/status') {
-    sendJson(res, 200, installStatus());
+    sendJson(res, 200, Object.assign({ ip: tvIp(), port: PORT }, installStatus()));
     return;
   }
   if (req.method === 'POST' && urlPath === '/install') {
@@ -301,6 +302,31 @@ function installStatus() {
   };
 }
 
+// Best-effort LAN IP of the TV, for display on the Voxa setup screen.
+function tvIp() {
+  var ifaces = os.networkInterfaces();
+  var names = Object.keys(ifaces);
+  for (var i = 0; i < names.length; i++) {
+    var addrs = ifaces[names[i]] || [];
+    for (var j = 0; j < addrs.length; j++) {
+      var a = addrs[j];
+      if (a.family !== 'IPv4' || a.internal) continue;
+      // Prefer 192.168.x.x / 10.x.x.x — home-network ranges
+      if (/^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(a.address)) {
+        return a.address;
+      }
+    }
+  }
+  for (i = 0; i < names.length; i++) {
+    addrs = ifaces[names[i]] || [];
+    for (j = 0; j < addrs.length; j++) {
+      var b = addrs[j];
+      if (b.family === 'IPv4' && !b.internal) return b.address;
+    }
+  }
+  return null;
+}
+
 server.on('error', function (err) {
   console.warn('[voxa-setup] HTTP server error:', err && err.message);
 });
@@ -322,6 +348,7 @@ service.register('status', function (message) {
     returnValue: true,
     install: installStatus(),
     listening: server.listening,
+    ip: tvIp(),
     port: PORT,
   });
 });

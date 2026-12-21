@@ -16,55 +16,57 @@
     --err: #ff6b6b;
   }
   * { box-sizing: border-box; }
+  html { font-size: 20px; }
   body {
-    margin: 0; padding: 24px 16px 48px;
+    margin: 0; padding: 32px 20px 56px;
     background: var(--bg); color: var(--text);
     font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
     display: flex; justify-content: center;
   }
-  main { width: 100%; max-width: 520px; }
-  h1 { font-size: 28px; margin: 0 0 4px; }
-  .sub { color: var(--muted); margin: 0 0 24px; font-size: 14px; }
+  main { width: 100%; max-width: 42rem; }
+  h1 { font-size: 2rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; font-size: 1rem; }
   .card {
     background: var(--card); border: 1px solid var(--line);
-    border-radius: 14px; padding: 18px; margin-bottom: 16px;
+    border-radius: 16px; padding: 24px; margin-bottom: 20px;
   }
-  .lang-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+  .card h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  .lang-grid { display: flex; flex-wrap: wrap; gap: 12px; }
   .lang {
-    border: 1px solid var(--line); border-radius: 10px;
+    border: 1px solid var(--line); border-radius: 12px;
     background: transparent; color: var(--text);
-    padding: 10px 14px; font-size: 15px; cursor: pointer;
+    padding: 14px 22px; font-size: 1.1rem; cursor: pointer;
   }
   .lang[aria-pressed="true"] { border-color: var(--accent); background: rgba(90,169,255,.14); }
-  .tier { display: flex; flex-direction: column; gap: 10px; }
+  .tier { display: flex; flex-direction: column; gap: 12px; }
   .tier-opt {
     display: flex; justify-content: space-between; align-items: center;
-    border: 1px solid var(--line); border-radius: 10px;
+    border: 1px solid var(--line); border-radius: 12px;
     background: transparent; color: var(--text);
-    padding: 12px 14px; font-size: 15px; cursor: pointer; text-align: left;
+    padding: 18px 20px; font-size: 1.1rem; cursor: pointer; text-align: left;
   }
   .tier-opt[aria-pressed="true"] { border-color: var(--accent); background: rgba(90,169,255,.14); }
-  .tier-opt small { color: var(--muted); font-size: 12px; display: block; margin-top: 2px; }
+  .tier-opt small { color: var(--muted); font-size: .85rem; display: block; margin-top: 4px; }
   #btn-install {
-    width: 100%; margin-top: 4px; padding: 14px; font-size: 16px; font-weight: 600;
-    border: 0; border-radius: 12px; background: var(--accent); color: #06101d; cursor: pointer;
+    width: 100%; margin-top: 4px; padding: 20px; font-size: 1.25rem; font-weight: 600;
+    border: 0; border-radius: 14px; background: var(--accent); color: #06101d; cursor: pointer;
   }
   #btn-install:disabled { opacity: .5; cursor: default; }
-  #progress-wrap { margin-top: 14px; display: none; }
+  #progress-wrap { margin-top: 18px; display: none; }
   #progress-bar {
-    height: 10px; border-radius: 5px; background: var(--line); overflow: hidden;
+    height: 14px; border-radius: 7px; background: var(--line); overflow: hidden;
   }
   #progress-fill {
-    height: 100%; width: 0%; border-radius: 5px;
+    height: 100%; width: 0%; border-radius: 7px;
     background: linear-gradient(90deg, var(--accent), var(--ok));
     transition: width .4s ease;
   }
-  #progress-label { font-size: 13px; color: var(--muted); margin-top: 8px; }
-  #status-line { font-size: 14px; margin-top: 14px; min-height: 20px; }
+  #progress-label { font-size: 1rem; color: var(--muted); margin-top: 10px; }
+  #status-line { font-size: 1.1rem; margin-top: 18px; min-height: 26px; }
   .ok { color: var(--ok); }
   .err { color: var(--err); }
-  .foot { color: var(--muted); font-size: 12px; margin-top: 24px; line-height: 1.6; }
-  code { background: rgba(255,255,255,.08); padding: 1px 5px; border-radius: 4px; }
+  .foot { color: var(--muted); font-size: .95rem; margin-top: 28px; line-height: 1.6; }
+  code { background: rgba(255,255,255,.08); padding: 2px 7px; border-radius: 5px; }
 </style>
 </head>
 <body>
@@ -73,12 +75,12 @@
   <p class="sub">Download a voice model onto this TV. Keep this page open until the install finishes.</p>
 
   <div class="card">
-    <h2 style="font-size:15px;margin:0 0 10px">Language</h2>
+    <h2>Language</h2>
     <div id="lang-grid" class="lang-grid"></div>
   </div>
 
   <div class="card">
-    <h2 style="font-size:15px;margin:0 0 10px">Model size</h2>
+    <h2>Model size</h2>
     <div id="tier-list" class="tier"></div>
   </div>
 
