@@ -41,7 +41,7 @@ case "$LANG_CHOICE" in
   4) LANG_CODE="es"; MODEL_URL="https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.tar.gz" ;;
   5) LANG_CODE="it"; MODEL_URL="https://alphacephei.com/vosk/models/vosk-model-small-it-0.22.zip" ;;
   *) LANG_CODE="en-us"; MODEL_URL="https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip" ;;
-es
+esac
 
 echo "Selected language: $LANG_CODE"
 
@@ -119,7 +119,10 @@ ssh root@"$TV_IP" "sh -c '
     target=\"/media/developer/apps/usr/palm/applications/com.vincedql.voxa/assets/model/$LANG_CODE\"
     rm -rf \"\$target/*\"
     cp -r \"\$extracted\"/* \"\$target/\"
+    mkdir -p /opt/voxa/models
+    printf '{\"lang\":\"%s\",\"tier\":\"small\",\"modelPath\":\"%s\"}' \"$LANG_CODE\" \"\$target\" > /opt/voxa/models/voxa.json
     echo \"Model installed to \$target\"
+    echo \"Cross-app config written to /opt/voxa/models/voxa.json\"
   else
     echo \"Error: Extraction failed.\"
   fi

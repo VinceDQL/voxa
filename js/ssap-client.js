@@ -18,14 +18,20 @@ class SsapClient {
   connect() {
     if (this._connectPromise) return this._connectPromise;
     this._connectPromise = new Promise((resolve, reject) => {
+      const fail = (err) => {
+        // Drop the cached promise so a later call can retry (e.g. IP polling
+        // during setup, or a re-connect after the TV slept).
+        this._connectPromise = null;
+        clearTimeout(timeout);
+        reject(err);
+      };
       const timeout = setTimeout(() => {
-        reject(new Error('SSAP pairing timeout'));
+        fail(new Error('SSAP pairing timeout'));
       }, 10000);
       try {
         this._ws = new WebSocket('ws://127.0.0.1:3000', 'luna-websocket');
       } catch (e) {
-        clearTimeout(timeout);
-        reject(new Error('SSAP unreachable'));
+        fail(new Error('SSAP unreachable'));
         return;
       }
       this._ws.onopen = () => {

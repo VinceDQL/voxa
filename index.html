@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Voxa</title>
   <link rel="stylesheet" href="css/voice-overlay.css">
+  <link rel="stylesheet" href="css/setup-wizard.css">
 </head>
 <body>
   <div id="voxa-root">
@@ -27,6 +28,53 @@
     <div id="voxa-caption"></div>
     <div id="voxa-answer"></div>
   </div>
+  <div id="voxa-home" class="hidden">
+    <div class="home-card">
+      <div class="home-orb" aria-hidden="true"></div>
+      <h1>Voxa</h1>
+      <p class="home-sub">Offline voice assistant is set up and ready.</p>
+      <div class="home-actions">
+        <button type="button" id="btn-home-start" class="btn btn-primary">Start listening</button>
+        <button type="button" id="btn-home-uninstall" class="btn">Uninstall</button>
+      </div>
+    </div>
+  </div>
+  <div id="voxa-setup-root" class="hidden">
+    <header id="setup-header">
+      <div class="brand">
+        <div class="brand-orb" aria-hidden="true"></div>
+        <span class="wordmark">Voxa Setup</span>
+      </div>
+      <span id="crumb"></span>
+    </header>
+    <section id="page-remote" class="page hidden">
+      <h1>Remote Setup</h1>
+      <p id="remote-hint" class="hint">Open this address on a phone or laptop on the same Wi-Fi
+        to download and install the voice model for Voxa.</p>
+      <div id="remote-url-wrap">
+        <span id="remote-proto">http://</span>
+        <span id="remote-ip">0.0.0.0</span>
+        <span id="remote-port">:1010</span>
+      </div>
+      <div id="qrcode" class="qrcode"></div>
+      <div id="remote-status" class="status"></div>
+      <div id="remote-note" class="note"></div>
+      <div class="btn-row">
+        <button type="button" id="btn-remote-check" class="btn">Check again</button>
+        <button type="button" id="btn-remote-start" class="btn btn-primary hidden">Start Voxa</button>
+      </div>
+    </section>
+    <section id="page-uninstall" class="page hidden">
+      <h1>Uninstall Voxa</h1>
+      <div id="u-status" class="status"></div>
+      <div id="u-detail"></div>
+      <div id="u-note" class="note"></div>
+      <div class="btn-row">
+        <button type="button" id="btn-uninstall-cancel" class="btn">Cancel</button>
+        <button type="button" id="btn-uninstall-confirm" class="btn btn-danger">Uninstall</button>
+      </div>
+    </section>
+  </div>
   <script src="vendor/fuse.basic.min.js"></script>
   <script src="vendor/vosk.js"></script>
   <script src="js/ssap-client.js"></script>
@@ -34,6 +82,8 @@
   <script src="js/voice-sound.js"></script>
   <script src="js/voice-overlay.js"></script>
   <script src="js/voice-worker-bridge.js"></script>
+  <script src="vendor/qrcode.js"></script>
+  <script src="js/setup-wizard.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

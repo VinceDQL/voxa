@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Voxa Setup</title>
+<style>
+  :root {
+    --bg: #0b0f17;
+    --card: #131a26;
+    --line: #232e42;
+    --text: #eef2f8;
+    --muted: #93a1b8;
+    --accent: #5aa9ff;
+    --ok: #3ecf8e;
+    --err: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  html { font-size: 20px; }
+  body {
+    margin: 0; padding: 32px 20px 56px;
+    background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    display: flex; justify-content: center;
+  }
+  main { width: 100%; max-width: 42rem; }
+  h1 { font-size: 2rem; margin: 0 0 6px; }
+  .sub { color: var(--muted); margin: 0 0 28px; font-size: 1rem; }
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 16px; padding: 24px; margin-bottom: 20px;
+  }
+  .card h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  .lang-grid { display: flex; flex-wrap: wrap; gap: 12px; }
+  .lang {
+    border: 1px solid var(--line); border-radius: 12px;
+    background: transparent; color: var(--text);
+    padding: 14px 22px; font-size: 1.1rem; cursor: pointer;
+  }
+  .lang[aria-pressed="true"] { border-color: var(--accent); background: rgba(90,169,255,.14); }
+  .tier { display: flex; flex-direction: column; gap: 12px; }
+  .tier-opt {
+    display: flex; justify-content: space-between; align-items: center;
+    border: 1px solid var(--line); border-radius: 12px;
+    background: transparent; color: var(--text);
+    padding: 18px 20px; font-size: 1.1rem; cursor: pointer; text-align: left;
+  }
+  .tier-opt[aria-pressed="true"] { border-color: var(--accent); background: rgba(90,169,255,.14); }
+  .tier-opt small { color: var(--muted); font-size: .85rem; display: block; margin-top: 4px; }
+  #btn-install {
+    width: 100%; margin-top: 4px; padding: 20px; font-size: 1.25rem; font-weight: 600;
+    border: 0; border-radius: 14px; background: var(--accent); color: #06101d; cursor: pointer;
+  }
+  #btn-install:disabled { opacity: .5; cursor: default; }
+  #progress-wrap { margin-top: 18px; display: none; }
+  #progress-bar {
+    height: 14px; border-radius: 7px; background: var(--line); overflow: hidden;
+  }
+  #progress-fill {
+    height: 100%; width: 0%; border-radius: 7px;
+    background: linear-gradient(90deg, var(--accent), var(--ok));
+    transition: width .4s ease;
+  }
+  #progress-label { font-size: 1rem; color: var(--muted); margin-top: 10px; }
+  #status-line { font-size: 1.1rem; margin-top: 18px; min-height: 26px; }
+  .ok { color: var(--ok); }
+  .err { color: var(--err); }
+  .foot { color: var(--muted); font-size: .95rem; margin-top: 28px; line-height: 1.6; }
+  code { background: rgba(255,255,255,.08); padding: 2px 7px; border-radius: 5px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Voxa Setup</h1>
+  <p class="sub">Download a voice model onto this TV. Keep this page open until the install finishes.</p>
+
+  <div class="card">
+    <h2>Language</h2>
+    <div id="lang-grid" class="lang-grid"></div>
+  </div>
+
+  <div class="card">
+    <h2>Model size</h2>
+    <div id="tier-list" class="tier"></div>
+  </div>
+
+  <button id="btn-install" disabled>Pick a language first</button>
+
+  <div id="progress-wrap">
+    <div id="progress-bar"><div id="progress-fill"></div></div>
+    <div id="progress-label">Starting…</div>
+  </div>
+  <div id="status-line"></div>
+
+  <p class="foot">
+    When the install finishes, go back to Voxa on the TV and press
+    <strong>Check again</strong> (or restart the app). The model lands in
+    <code id="root-path">/opt/voxa/models</code> on the TV — no SD card or SSH needed.
+  </p>
+</main>
+
+<script>
+(function () {
+  var TIER_LABELS = {
+    small:  ['Small', 'Faster, less accurate — best all-round choice'],
+    medium: ['Medium', 'More accurate, big download — needs a fast network'],
+  };
+  var state = { lang: null, tier: null, models: null, pollTimer: null };
+
+  var $ = function (id) { return document.getElementById(id); };
+  var langGrid = $('lang-grid');
+  var tierList = $('tier-list');
+  var btn = $('btn-install');
+  var statusLine = $('status-line');
+  var progressWrap = $('progress-wrap');
+  var progressFill = $('progress-fill');
+  var progressLabel = $('progress-label');
+
+  fetch('/models').then(function (r) { return r.json(); }).then(function (data) {
+    state.models = data.models;
+    if (data.root) $('root-path').textContent = data.root;
+    renderLangs();
+    renderTiers();
+    if (data.install && data.install.active) resumePolling();
+  }).catch(function () {
+    statusLine.textContent = 'Could not reach the TV setup service. Reopen this page.';
+    statusLine.className = 'err';
+  });
+
+  function renderLangs() {
+    langGrid.innerHTML = '';
+    Object.keys(state.models).forEach(function (lang) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'lang';
+      b.textContent = lang;
+      b.setAttribute('aria-pressed', String(state.lang === lang));
+      b.addEventListener('click', function () {
+        state.lang = lang;
+        if (!state.models[lang][state.tier]) state.tier = null;
+        renderLangs();
+        renderTiers();
+      });
+      langGrid.appendChild(b);
+    });
+  }
+
+  function renderTiers() {
+    tierList.innerHTML = '';
+    var langs = state.lang ? state.models[state.lang] : null;
+    if (!langs) {
+      btn.disabled = true;
+      btn.textContent = 'Pick a language first';
+      return;
+    }
+    Object.keys(langs).forEach(function (tier) {
+      var m = langs[tier];
+      var labels = TIER_LABELS[tier] || [tier, ''];
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'tier-opt';
+      b.setAttribute('aria-pressed', String(state.tier === tier));
+      b.innerHTML = '<span>' + labels[0] + '</span><span><small>' +
+        m.file + ' · ~' + m.sizeMB + ' MB</small></span>';
+      b.addEventListener('click', function () {
+        state.tier = tier;
+        renderTiers();
+      });
+      tierList.appendChild(b);
+    });
+    var ready = !!state.tier && !installBusy;
+    btn.disabled = !ready;
+    btn.textContent = ready ? 'Download to TV' : (installBusy ? 'Installing…' : 'Pick a model size');
+  }
+
+  var installBusy = false;
+  btn.addEventListener('click', function () {
+    if (installBusy || !state.lang || !state.tier) return;
+    installBusy = true;
+    btn.disabled = true;
+    btn.textContent = 'Starting…';
+    statusLine.textContent = '';
+    statusLine.className = '';
+    fetch('/install', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ lang: state.lang, tier: state.tier }),
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        if (!res.ok) {
+          installBusy = false;
+          statusLine.textContent = res.j && res.j.error || 'Install failed to start.';
+          statusLine.className = 'err';
+          renderTiers();
+          return;
+        }
+        startPolling();
+      })
+      .catch(function () {
+        installBusy = false;
+        statusLine.textContent = 'Network error — is the phone still on the TV Wi-Fi?';
+        statusLine.className = 'err';
+        renderTiers();
+      });
+  });
+
+  function startPolling() {
+    progressWrap.style.display = 'block';
+    renderTiers();
+    if (state.pollTimer) clearInterval(state.pollTimer);
+    state.pollTimer = setInterval(poll, 1200);
+    poll();
+  }
+
+  function resumePolling() {
+    installBusy = true;
+    startPolling();
+  }
+
+  function poll() {
+    fetch('/status').then(function (r) { return r.json(); }).then(function (s) {
+      if (s.percent !== null) {
+        progressFill.style.width = s.percent + '%';
+        progressLabel.textContent = s.phase === 'extract'
+          ? 'Extracting on the TV…'
+          : 'Downloading… ' + s.percent + '% (' +
+            Math.round((s.bytesDone || 0) / 1048576) + ' / ' +
+            Math.round((s.bytesTotal || 0) / 1048576) + ' MB)';
+      } else {
+        progressLabel.textContent = s.phase === 'extract' ? 'Extracting on the TV…' : 'Starting…';
+      }
+      if (s.phase === 'done') {
+        clearInterval(state.pollTimer);
+        state.pollTimer = null;
+        progressFill.style.width = '100%';
+        progressLabel.textContent = 'Model installed at ' + s.modelPath;
+        statusLine.textContent = 'Done! On the TV, press "Check again" in Voxa.';
+        statusLine.className = 'ok';
+        installBusy = false;
+        btn.textContent = 'Download another model';
+        btn.disabled = false;
+      } else if (s.phase === 'error') {
+        clearInterval(state.pollTimer);
+        state.pollTimer = null;
+        progressWrap.style.display = 'none';
+        statusLine.textContent = s.error || 'Install failed.';
+        statusLine.className = 'err';
+        installBusy = false;
+        renderTiers();
+      }
+    }).catch(function () { /* transient; next tick retries */ });
+  }
+})();
+</script>
+</body>
+</html>

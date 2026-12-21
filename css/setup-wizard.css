@@ -1,0 +1,483 @@
+/*
+ * Voxa — setup-wizard.css
+ * First-run wizard, home screen and uninstall screen.
+ * Hidden behind .hidden on their roots; voice-overlay.css owns the orb.
+ */
+
+:root {
+  --sw-bg: #101118;
+  --sw-card: #1a1c26;
+  --sw-card2: #232633;
+  --sw-accent: #8b3dd6;
+  --sw-focus: #b06cf9;
+  --sw-text: #f4f4f8;
+  --sw-dim: #9a9db1;
+  --sw-ok: #4ad48a;
+  --sw-error: #ff6b6b;
+}
+
+#voxa-home,
+#voxa-setup-root {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--sw-bg);
+  color: var(--sw-text);
+  font-family: 'LG Smart UI', 'Segoe UI', sans-serif;
+  transform: scale(1.25); /* Zoomed-in UI for TV viewing distance */
+  transform-origin: center;
+  width: 80%; /* Compensate for scaling to keep layout centered */
+  height: 80%;
+  margin: auto;
+  border-radius: 22px;
+  overflow: hidden;
+}
+
+#voxa-home.hidden,
+#voxa-setup-root.hidden,
+.page.hidden,
+.hidden {
+  display: none !important;
+}
+
+#voxa-home {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.home-card {
+  text-align: center;
+  padding: 56px 72px;
+  background: var(--sw-card);
+  border-radius: 22px;
+  min-width: 460px;
+}
+
+.home-orb,
+.brand-orb {
+  width: 84px;
+  height: 84px;
+  margin: 0 auto 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #8a63ff 0%, #4f8cff 45%, #1a1c2e 100%);
+  box-shadow: 0 0 40px rgba(79, 140, 255, 0.5);
+}
+
+.home-card h1 {
+  font-size: 40px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.home-sub {
+  color: var(--sw-dim);
+  font-size: 18px;
+  margin-bottom: 30px;
+}
+
+.home-actions {
+  display: flex;
+  gap: 18px;
+  justify-content: center;
+}
+
+/* ---------- wizard shell ---------- */
+#voxa-setup-root {
+  display: flex;
+  flex-direction: column;
+  padding: 40px 72px;
+}
+
+#setup-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 22px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.brand-orb {
+  width: 46px;
+  height: 46px;
+  margin: 0;
+}
+
+.wordmark {
+  font-size: 24px;
+  font-weight: 700;
+}
+
+#crumb {
+  color: var(--sw-dim);
+  font-size: 16px;
+}
+
+#steps {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 34px;
+  color: var(--sw-dim);
+  font-size: 15px;
+}
+
+#steps .step {
+  padding: 7px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--sw-card2);
+  background: var(--sw-card);
+}
+
+#steps .step b {
+  margin-right: 7px;
+}
+
+#steps .step.active {
+  color: #fff;
+  border-color: var(--sw-focus);
+  box-shadow: 0 0 0 1px var(--sw-focus) inset;
+}
+
+#steps .step.done {
+  color: var(--sw-ok);
+  border-color: var(--sw-ok);
+}
+
+.step-arrow {
+  opacity: 0.5;
+}
+
+.page {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.page h1 {
+  font-size: 32px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+.hint {
+  color: var(--sw-dim);
+  font-size: 16px;
+  margin-bottom: 26px;
+  max-width: 900px;
+}
+
+/* ---------- buttons / cards ---------- */
+.btn {
+  appearance: none;
+  border: 1px solid var(--sw-card2);
+  background: var(--sw-card);
+  color: var(--sw-text);
+  border-radius: 14px;
+  padding: 15px 34px;
+  font-size: 18px;
+  font-weight: 600;
+  min-width: 170px;
+  cursor: pointer;
+  outline: none;
+  font-family: inherit;
+}
+
+.btn:disabled {
+  opacity: 0.4;
+}
+
+.btn.btn-primary {
+  background: var(--sw-accent);
+  border-color: var(--sw-accent);
+}
+
+.btn.btn-danger {
+  background: #a33242;
+  border-color: #a33242;
+}
+
+.btn.focus,
+.btn:focus-visible,
+.lang-btn.focus,
+.lang-btn:focus-visible,
+.model-card.focus,
+.model-card:focus-visible,
+.storage-card.focus,
+.storage-card:focus-visible {
+  border-color: var(--sw-focus);
+  box-shadow: 0 0 0 3px rgba(176, 108, 249, 0.55), 0 0 24px rgba(176, 108, 249, 0.35);
+}
+
+.btn-row {
+  display: flex;
+  gap: 18px;
+  margin-top: 30px;
+}
+
+.lang-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 18px;
+  max-width: 1100px;
+}
+
+.lang-btn {
+  appearance: none;
+  border: 1px solid var(--sw-card2);
+  background: var(--sw-card);
+  color: var(--sw-text);
+  border-radius: 18px;
+  padding: 24px 20px;
+  font-size: 20px;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+  text-align: left;
+  font-family: inherit;
+}
+
+.lang-btn.selected {
+  border-color: var(--sw-accent);
+  background: var(--sw-card2);
+}
+
+.lang-name {
+  margin-top: 12px;
+}
+
+.model-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 18px;
+  max-width: 1100px;
+}
+
+.model-card,
+.storage-card {
+  border: 1px solid var(--sw-card2);
+  background: var(--sw-card);
+  border-radius: 18px;
+  padding: 22px 24px;
+  cursor: pointer;
+  outline: none;
+}
+
+.model-card.selected,
+.storage-card.selected {
+  border-color: var(--sw-accent);
+  background: var(--sw-card2);
+}
+
+.model-tier {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 2px;
+  color: var(--sw-focus);
+  margin-bottom: 8px;
+}
+
+.model-name {
+  font-size: 17px;
+  font-weight: 600;
+  margin-bottom: 6px;
+  word-break: break-all;
+}
+
+.model-size {
+  font-size: 15px;
+  color: var(--sw-dim);
+  margin-bottom: 8px;
+}
+
+.model-dir,
+.storage-path {
+  font-size: 12px;
+  color: var(--sw-dim);
+  font-family: monospace;
+  word-break: break-all;
+}
+
+.storage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  gap: 18px;
+  max-width: 1100px;
+}
+
+.storage-title {
+  font-size: 20px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+
+.storage-desc {
+  font-size: 15px;
+  color: var(--sw-dim);
+  margin-bottom: 10px;
+  line-height: 1.45;
+}
+
+/* ---------- download / uninstall pages ---------- */
+.status {
+  font-size: 20px;
+  font-weight: 600;
+  margin: 8px 0 14px;
+  color: var(--sw-text);
+}
+
+.status.ok {
+  color: var(--sw-ok);
+}
+
+.status.error {
+  color: var(--sw-error);
+}
+
+.progress-wrap {
+  height: 8px;
+  border-radius: 4px;
+  background: var(--sw-card2);
+  max-width: 640px;
+  overflow: hidden;
+  margin-bottom: 6px;
+}
+
+#progress-fill {
+  height: 100%;
+  width: 0%;
+  border-radius: 4px;
+  background: var(--sw-accent);
+  transition: width 0.3s;
+}
+
+#pct {
+  font-size: 14px;
+  color: var(--sw-dim);
+  margin-bottom: 16px;
+}
+
+#detail {
+  max-width: 900px;
+}
+
+#detail .cmd,
+.cmd {
+  display: block;
+  background: #0b0c12;
+  border: 1px solid var(--sw-card2);
+  border-radius: 12px;
+  color: #d6e2ff;
+  font-family: monospace;
+  font-size: 14px;
+  line-height: 1.5;
+  padding: 16px 20px;
+  white-space: pre-wrap;
+  word-break: break-all;
+  margin: 0 0 14px;
+}
+
+.note {
+  font-size: 15px;
+  color: var(--sw-dim);
+  line-height: 1.6;
+  white-space: pre-line;
+  max-width: 900px;
+  margin-bottom: 8px;
+}
+
+/* ---------- flags ---------- */
+.flag {
+  display: inline-flex;
+  width: 44px;
+  height: 30px;
+  border-radius: 4px;
+  overflow: hidden;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15);
+  flex-direction: row;
+  background: #333;
+}
+
+.flag i {
+  flex: 1;
+  display: block;
+}
+
+.flag i.v {
+  flex: none;
+  width: 33.33%;
+  height: 100%;
+}
+
+.flag-us {
+  display: block;
+  width: 100%;
+  height: 100%;
+  position: relative;
+  background: repeating-linear-gradient(
+    #b22234 0 3px,
+    #fff 3px 6px
+  );
+}
+
+.flag-us::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 45%;
+  height: 55%;
+  background: #3c3b6e;
+}
+
+/* ---------- remote setup page ---------- */
+.remote-url {
+  font-size: 44px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  margin: 14px 0 6px;
+}
+
+.remote-url .remote-proto,
+.remote-url .remote-ip {
+  color: var(--sw-focus);
+}
+
+.remote-url .remote-port {
+  color: var(--sw-dim);
+}
+
+.qrcode {
+  margin: 24px auto;
+  min-height: 280px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qrcode img {
+  image-rendering: pixelated;
+  width: 260px;
+  height: 260px;
+}
+
+/* ---------- shared animation ---------- */
+.fade {
+  animation: voxa-fadein 0.35s ease;
+}
+
+@keyframes voxa-fadein {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}

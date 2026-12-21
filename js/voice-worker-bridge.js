@@ -39,8 +39,89 @@
     onError: null,     // (errText) => void
   };
 
-  function modelUrl() {
-    // Language chosen at install time by install.sh.
+  // localStorage is per-app on webOS, so the setup app's keys are invisible
+  // here. The setup app's aria2c command writes /opt/voxa/models/voxa.json
+  // instead; this app fetches it over file:// (same mechanism as the model).
+  const CONFIG_URLS = [
+    'file:///opt/voxa/models/voxa.json',     // internal storage (Setup default)
+    'file:///tmp/usb/voxa/models/voxa.json', // USB drive (medium models)
+  ];
+  let configLoaded = null;
+
+  function loadConfig() {
+    if (configLoaded) return configLoaded;
+    configLoaded = new Promise(function (resolve) {
+      // Config file may not exist at all (model installed by filemanager or
+      // manually). Probe the known model dirs as a fallback so the main app
+      // still finds the model without voxa.json.
+      const MODEL_DIRS = {
+        'en-us': { small: 'vosk-model-small-en-us-0.15', medium: 'vosk-model-en-us-0.42-gigaspeech' },
+        'fr-fr': { small: 'vosk-model-small-fr-0.22', medium: 'vosk-model-fr-0.22' },
+        'de-de': { small: 'vosk-model-small-de-0.15', medium: 'vosk-model-de-0.21' },
+        'es-es': { small: 'vosk-model-small-es-0.42', medium: 'vosk-model-es-0.42' },
+        'it-it': { small: 'vosk-model-small-it-0.22', medium: 'vosk-model-it-0.22' },
+      };
+      let idx = 0;
+      let probing = false;
+      const tryNext = function () {
+        if (idx >= CONFIG_URLS.length) {
+          if (probing) return;
+          probing = true;
+          probeModelDirs('/opt/voxa/models', function (found) {
+            if (found) return;
+            probeModelDirs('/tmp/usb/voxa/models', function () { resolve(null); });
+          });
+          return;
+        }
+        try {
+          const xhr = new XMLHttpRequest();
+          xhr.open('GET', CONFIG_URLS[idx++], true);
+          xhr.onload = function () {
+            try {
+              const cfg = JSON.parse(xhr.responseText);
+              if (cfg && cfg.modelPath) {
+                localStorage.setItem('voxa.modelPath', cfg.modelPath);
+                if (cfg.lang) localStorage.setItem('voxa.lang', cfg.lang);
+                resolve(cfg);
+                return;
+              }
+            } catch (e) { /* fall through */ }
+            tryNext();
+          };
+          xhr.onerror = function () { tryNext(); };
+          xhr.send(null);
+        } catch (e) { tryNext(); }
+      };
+      const probeModelDirs = function (root, done) {
+        const lang = localStorage.getItem('voxa.lang') || 'en-us';
+        const dirs = MODEL_DIRS[lang] || MODEL_DIRS['en-us'];
+        const names = Object.keys(dirs).map(function (tier) { return dirs[tier]; });
+        let i = 0;
+        const tryDir = function () {
+          if (i >= names.length) { done(null); return; }
+          const path = root + '/' + names[i++];
+          const xhr = new XMLHttpRequest();
+          xhr.open('GET', 'file://' + path + '/final.mdl', true);
+          xhr.onload = function () {
+            if (xhr.status === 0 || xhr.status === 200) {
+              localStorage.setItem('voxa.modelPath', path);
+              resolve({ modelPath: path, lang: lang });
+            } else tryDir();
+          };
+          xhr.onerror = tryDir;
+          xhr.send(null);
+        };
+        tryDir();
+      };
+      tryNext();
+    });
+    return configLoaded;
+  }
+
+  function modelUrl(cfg) {
+    // Priority: /opt/voxa/models config from Setup app → bundled fallback
+    // copied into the app dir by install.sh.
+    if (cfg && cfg.modelPath) return cfg.modelPath;
     const lang = localStorage.getItem('voxa.lang') || 'en-us';
     return 'assets/model/' + lang + '/';
   }
@@ -51,7 +132,9 @@
     if (typeof Vosk === 'undefined') {
       return Promise.reject(new Error('vosk.js failed to load'));
     }
-    modelLoading = Vosk.createModel(modelUrl())
+    modelLoading = loadConfig().then(function (cfg) {
+      return Vosk.createModel(modelUrl(cfg));
+    })
       .then(function (m) { model = m; return m; })
       .catch(function (err) {
         modelLoading = null;
