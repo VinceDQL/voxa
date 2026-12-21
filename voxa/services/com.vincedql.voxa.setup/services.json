@@ -1,0 +1,13 @@
+{
+  "id": "com.vincedql.voxa.setup",
+  "services": [
+    {
+      "name": "com.vincedql.voxa.setup",
+      "description": "Voxa remote setup: serves the setup page on port 1010 and installs voice models onto the TV",
+      "commands": [
+        { "name": "ping", "public": true },
+        { "name": "status", "public": true }
+      ]
+    }
+  ]
+}

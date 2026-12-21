@@ -1,15 +1,15 @@
 /*
- * Voxa — setup-wizard.js
- * First-run wizard + home screen (with uninstall), merged from the old
- * standalone setup app. When no voice model is configured, this wizard
- * takes over the screen; once a model is detected it hands control back
- * to main.js via onReady. The home screen is the app's landing page and
- * hosts the Uninstall button.
+ * Voxa — setup.js
+ * First-run screen (with uninstall), merged from the old standalone setup app.
  *
- * Because wizard and assistant are now the SAME app, config lives in
- * this app's localStorage — no more cross-app voxa.json. Disk probes
- * (voxa.json / final.mdl) remain for models installed by hand or by the
- * old standalone setup app.
+ * The model download no longer happens on the TV. Instead Voxa shows a local
+ * address (http://<TV-IP>:1010) plus a QR code. The user opens that address on
+ * a phone or laptop on the same Wi-Fi and downloads/installs the voice model
+ * from a page served by the companion setup service running on the TV.
+ *
+ * Because setup and assistant are now the SAME app, config lives in this
+ * app's localStorage. Disk probes (voxa.json / final.mdl) remain for models
+ * installed by hand or by the old standalone setup app.
  */
 'use strict';
 
@@ -20,7 +20,9 @@
   const BASE = 'https://github.com/' + RELEASE_OWNER + '/' + RELEASE_REPO
     + '/releases/download/' + RELEASE_TAG + '/';
 
-  // lang -> tier -> {file, sizeMB, dir}
+  const SETUP_PORT = 1010;
+
+  // lang -> tier -> {file, sizeMB, dir}  (used for the QR-page metadata shown on TV)
   const MODELS = {
     'en-us': {
       small:  { file: 'vosk-model-small-en-us-0.15.zip', sizeMB: 68, dir: 'vosk-model-small-en-us-0.15' },
@@ -44,23 +46,6 @@
     },
   };
 
-  const LABELS = {
-    'en-us': 'English',
-    'fr-fr': 'Français',
-    'de-de': 'Deutsch',
-    'es-es': 'Español',
-    'it-it': 'Italiano',
-  };
-
-  // CSS-drawn flags (emoji flags are missing from webOS TV fonts)
-  const FLAGS = {
-    'en-us': '<span class="flag"><span class="flag-us"></span></span>',
-    'fr-fr': '<span class="flag"><i style="background:#0055A4"></i><i style="background:#fff"></i><i style="background:#EF4135"></i></span>',
-    'de-de': '<span class="flag"><i style="background:#000"></i><i style="background:#DD0000"></i><i style="background:#FFCE00"></i></span>',
-    'es-es': '<span class="flag"><i class="v" style="background:#AA151B"></i><i class="v mid" style="background:#F1BF00"></i><i class="v" style="background:#AA151B"></i></span>',
-    'it-it': '<span class="flag"><i style="background:#009246"></i><i style="background:#fff"></i><i style="background:#CE2B37"></i></span>',
-  };
-
   const INTERNAL_ROOT = '/opt/voxa/models';
   const USB_ROOT = '/tmp/usb/voxa/models';   // common webOS USB automount point
   const CONFIG_KEY = 'voxa.setup';
@@ -72,17 +57,12 @@
   const pages = {};
   let currentLang = null;
   let currentTier = null;
-  let currentStorage = 'internal';
   let onReadyCb = null;
   let started = false;
 
-  function storageRoot() {
-    return currentStorage === 'usb' ? USB_ROOT : INTERNAL_ROOT;
-  }
-
   // ---------- model detection ----------
   // Order of certainty:
-  // 1) this app's localStorage (wizard saved it here — same app now)
+  // 1) this app's localStorage (saved by a prior first-run)
   // 2) legacy voxa.json on disk (old standalone setup app / SSH installs)
   // 3) brute-force probe of every known model dir's final.mdl, internal
   //    then USB — catches models installed by filemanager or manually.
@@ -106,6 +86,11 @@
         if (cfg && cfg.modelPath) return Promise.resolve(cfg);
       }
     } catch (e) { /* fall through to disk */ }
+
+    // Skip file:// disk probes when running in browser / dev server preview
+    if (window.location.protocol !== 'file:') {
+      return Promise.resolve(null);
+    }
 
     const roots = [INTERNAL_ROOT, USB_ROOT];
     const jsonProbe = function (i) {
@@ -175,51 +160,156 @@
     return 'rm -rf ' + INTERNAL_ROOT + ' ' + USB_ROOT;
   }
 
-  // ---------- page switching ----------
-  function showPage(name, crumb) {
+  function storageRoot() {
+    return INTERNAL_ROOT;
+  }
+
+  // ---------- IP + QR (remote setup page) ----------
+  var qrCanvas = null;
+  var qrTimer = null;
+
+  function renderQrCode(url) {
+    var el = $('qrcode');
+    if (!el) return;
+    el.innerHTML = '';
+    try {
+      var qr = new qrcode(4, 'L');
+      qr.addData(url);
+      qr.make();
+      var imgHtml = qr.createImgTag(6, 2, 'QR code for ' + url);
+      var tmp = document.createElement('div');
+      tmp.innerHTML = imgHtml;
+      var img = tmp.firstChild;
+      img.style.display = 'block';
+      img.style.margin = '0 auto';
+      el.appendChild(img);
+    } catch (e) {
+      el.textContent = 'QR unavailable';
+    }
+  }
+
+  function showRemotePage(ip) {
     Object.keys(pages).forEach(function (k) {
       pages[k].classList.add('hidden');
       pages[k].classList.remove('fade');
     });
-    pages[name].classList.remove('hidden');
-    $('crumb').textContent = crumb || '';
-    document.querySelectorAll('#steps .step').forEach(function (s) {
-      const order = ['pick', 'model', 'storage', 'download'];
-      const idx = order.indexOf(name);
-      const my = order.indexOf(s.dataset.step);
-      s.classList.toggle('active', my === idx);
-      s.classList.toggle('done', my < idx);
-    });
+    $('voxa-home').classList.add('hidden');
+    $('voxa-setup-root').classList.remove('hidden');
+    pages.remote.classList.remove('hidden');
+    $('crumb').textContent = 'Remote Setup';
+
+    var proto = $('remote-proto');
+    var ipEl = $('remote-ip');
+    var portEl = $('remote-port');
+    if (proto) proto.textContent = ip ? 'http://' : 'http://';
+    if (ipEl) ipEl.textContent = ip || 'detecting…';
+    if (portEl) portEl.textContent = ip ? ':' + SETUP_PORT : '';
+
+    var hint = $('remote-hint');
+    var status = $('remote-status');
+    var note = $('remote-note');
+    if (hint) hint.textContent = ip
+      ? 'Open this address on a phone or laptop on the same Wi-Fi to download the voice model for Voxa.'
+      : 'Detecting this TV\'s address on the network…';
+    if (status) status.textContent = ip ? 'Ready' : 'Searching…';
+    if (note) note.textContent = ip ? '' : 'Make sure your phone/laptop is on the same Wi-Fi as this TV.';
+
+    if (ip) {
+      renderQrCode('http://' + ip + ':' + SETUP_PORT);
+    }
+
+    var start = $('btn-remote-start');
+    if (start) start.classList.add('hidden');
+
+    if (qrTimer) clearInterval(qrTimer);
+    qrTimer = null;
+    if (!ip) {
+      startIpPoll();
+    }
+    wakeSetupService();
     requestAnimationFrame(function () {
-      pages[name].classList.add('fade');
-      const first = pages[name].querySelector('.lang-btn, .model-card, .storage-card, .btn:not(.hidden)');
+      var first = pages.remote.querySelector('.btn:not(.hidden)');
       if (first) first.focus();
     });
   }
 
-  function setStatus(text, cls) {
-    const el = $('status');
-    el.textContent = text;
-    el.className = 'status' + (cls ? ' ' + cls : '');
+  var ipPolling = false;
+  function startIpPoll() {
+    if (ipPolling) return;
+    ipPolling = true;
+    var attempts = 0;
+    qrTimer = setInterval(function () {
+      attempts += 1;
+      fetchIp().then(function (ip) {
+        if (ip) {
+          ipPolling = false;
+          clearInterval(qrTimer);
+          qrTimer = null;
+          showRemotePage(ip);
+        } else if (attempts > 40) {
+          ipPolling = false;
+          clearInterval(qrTimer);
+          qrTimer = null;
+          showRemotePage(null);
+        }
+      });
+    }, 1000);
   }
-  function setDetail(text) { $('detail').textContent = text || ''; }
-  function setNote(text) { $('note').textContent = text || ''; }
 
+  // The TV's own IP is only reachable through SSAP (this app has no direct
+  // Luna bridge). connectionmanager/getStatus exposes the active interface's
+  // ipAddress; anything else keeps the QR screen polling.
+  function extractIp(res) {
+    if (!res || typeof res !== 'object') return null;
+    var ifaces = ['wired', 'wifi'];
+    for (var i = 0; i < ifaces.length; i++) {
+      var f = res[ifaces[i]];
+      if (f && f.ipAddress && f.ipAddress !== '0.0.0.0'
+          && (!f.state || f.state === 'connected')) {
+        return f.ipAddress;
+      }
+    }
+    if (typeof res.ipAddress === 'string' && res.ipAddress !== '0.0.0.0') {
+      return res.ipAddress;
+    }
+    return null;
+  }
+
+  function fetchIp() {
+    return new Promise(function (resolve) {
+      try {
+        if (!window.voxaSsap) { resolve(null); return; }
+        window.voxaSsap.connect().then(function () {
+          return window.voxaSsap.call('ssap://com.webos.service.connectionmanager/getStatus', {});
+        }).then(function (res) {
+          resolve(extractIp(res));
+        }).catch(function () {
+          resolve(null);
+        });
+      } catch (e) { resolve(null); }
+    });
+  }
+
+  // Wake the bundled setup service (it serves the page on port 1010).
+  // Fire-and-forget: the phone page is tolerant of a short startup delay,
+  // and startIpPoll keeps retrying until the service is listening.
+  function wakeSetupService() {
+    try {
+      if (!window.voxaSsap) return;
+      window.voxaSsap.connect().then(function () {
+        return window.voxaSsap.call('luna://com.webos.service.bus/launch', {
+          id: 'com.vincedql.voxa.setup',
+        });
+      }).catch(function () { /* page polls tolerate the service being down */ });
+    } catch (e) { /* ignore */ }
+  }
+
+  // ---------- page switching ----------
   function showHome() {
     Object.keys(pages).forEach(function (k) { pages[k].classList.add('hidden'); });
     $('voxa-setup-root').classList.add('hidden');
     $('voxa-home').classList.remove('hidden');
     $('btn-home-start').focus();
-  }
-
-  function showWizard() {
-    $('voxa-home').classList.add('hidden');
-    $('voxa-setup-root').classList.remove('hidden');
-    currentLang = null;
-    currentTier = null;
-    $('btn-next').disabled = true;
-    buildLangGrid();
-    showPage('pick');
   }
 
   function finishToOrb() {
@@ -229,124 +319,35 @@
     if (onReadyCb) onReadyCb();
   }
 
-  // ---------- UI: language grid ----------
-  function buildLangGrid() {
-    const grid = $('lang-grid');
-    grid.innerHTML = '';
-    Object.keys(MODELS).forEach(function (lang) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'lang-btn';
-      btn.setAttribute('tabindex', '0');
-      btn.dataset.lang = lang;
-      btn.innerHTML = FLAGS[lang] + '<div class="lang-name">'
-        + LABELS[lang] + '</div>';
-      const select = function () {
-        document.querySelectorAll('.lang-btn').forEach(function (b) {
-          b.classList.remove('selected');
-        });
-        btn.classList.add('selected');
-        currentLang = lang;
-        $('btn-next').disabled = false;
-      };
-      btn.addEventListener('click', select);
-      grid.appendChild(btn);
-    });
-    if (grid.children[0]) grid.children[0].click();
-  }
-
-  // ---------- UI: model grid ----------
-  function buildModelGrid() {
-    const grid = $('model-grid');
-    grid.innerHTML = '';
-    const byLang = MODELS[currentLang];
-    Object.keys(byLang).forEach(function (tier) {
-      const m = byLang[tier];
-      const card = document.createElement('div');
-      card.className = 'model-card';
-      card.setAttribute('tabindex', '0');
-      card.setAttribute('role', 'button');
-      card.innerHTML =
-        '<div class="model-tier">' + tier.toUpperCase() + '</div>'
-        + '<div class="model-name">' + m.file + '</div>'
-        + '<div class="model-size">~' + m.sizeMB + ' MB download</div>'
-        + '<div class="model-dir">' + storageRoot() + '/' + m.dir + '</div>';
-      const select = function () {
-        document.querySelectorAll('.model-card').forEach(function (c) {
-          c.classList.remove('selected');
-        });
-        card.classList.add('selected');
-        currentTier = tier;
-        $('btn-download').disabled = false;
-      };
-      card.addEventListener('click', select);
-      grid.appendChild(card);
-    });
-    if (grid.children[0]) grid.children[0].click();
-  }
-
-  // ---------- UI: storage grid ----------
-  function buildStorageGrid() {
-    const grid = $('storage-grid');
-    grid.innerHTML = '';
-    const options = [
-      { key: 'internal', title: 'Internal storage', desc: 'Always available. Recommended for small models.', path: INTERNAL_ROOT },
-      { key: 'usb', title: 'USB drive', desc: 'Required for medium models (~1 GB+). Plug the drive in and keep it connected.', path: USB_ROOT },
-    ];
-    options.forEach(function (opt) {
-      const card = document.createElement('div');
-      card.className = 'storage-card';
-      card.setAttribute('tabindex', '0');
-      card.setAttribute('role', 'button');
-      card.innerHTML =
-        '<div class="storage-title">' + opt.title + '</div>'
-        + '<div class="storage-desc">' + opt.desc + '</div>'
-        + '<div class="storage-path">' + opt.path + '</div>';
-      const select = function () {
-        document.querySelectorAll('.storage-card').forEach(function (c) {
-          c.classList.remove('selected');
-        });
-        card.classList.add('selected');
-        currentStorage = opt.key;
-        $('btn-start').disabled = false;
-      };
-      card.addEventListener('click', select);
-      grid.appendChild(card);
-    });
-    if (grid.children[0]) grid.children[0].click();
-  }
-
-  // ---------- download page: check → guide → detect again ----------
+  // ---------- download page (remote setup) ----------
   function attemptSetup(lang, tier) {
-    const m = MODELS[lang][tier];
-    $('btn-start-voxa').classList.add('hidden');
-    $('btn-recheck').disabled = true;
-    setStatus('Checking for an existing model…');
-    setDetail('');
-    setNote('');
+    $('btn-remote-start').classList.add('hidden');
+    $('btn-remote-check').disabled = true;
+    var status = $('remote-status');
+    var note = $('remote-note');
+    if (status) status.textContent = 'Checking for an existing model…';
+    if (note) note.textContent = '';
 
     detect().then(function (cfg) {
       if (cfg) {
         saveConfig(cfg.lang || lang, cfg.tier || tier, cfg.modelPath);
-        setStatus('Model found — Voxa is ready!', 'ok');
-        setDetail('Using model at ' + cfg.modelPath);
-        $('btn-start-voxa').classList.remove('hidden');
-        $('btn-start-voxa').focus();
+        if (status) status.textContent = 'Model found — Voxa is ready!';
+        if (status) status.className = 'status ok';
+        var detail = $('remote-detail');
+        if (detail) detail.textContent = 'Using model at ' + cfg.modelPath;
+        var start = $('btn-remote-start');
+        if (start) {
+          start.classList.remove('hidden');
+          start.focus();
+        }
         return;
       }
-      setStatus('One-time setup needed — model not found yet');
-      const pre = document.createElement('pre');
-      pre.className = 'cmd';
-      pre.textContent = sshCommand(lang, tier);
-      $('detail').innerHTML = '';
-      $('detail').appendChild(pre);
-      setNote('Voxa needs the voice model file on the TV once. Two ways to do it:\n'
-        + '1. Easiest — open the file manager app on this TV (e.g. filemanager2), '
-        + 'download ' + BASE + m.file + ' and unzip it into ' + storageRoot() + '.\n'
-        + '2. Or run the command above from your laptop while the TV is on the same network '
-        + '(ssh root@TV-IP), then press "Check again".');
-      $('btn-recheck').disabled = false;
-      $('btn-recheck').focus();
+      if (status) status.textContent = 'Open the setup URL above from another device';
+      if (note) note.textContent = 'Voxa needs the voice model once. Open http://<TV-IP>:1010 '
+        + 'from a phone or laptop on the same Wi-Fi, pick your language and model size, '
+        + 'and download it onto the TV. Then press "Check again".';
+      $('btn-remote-check').disabled = false;
+      $('btn-remote-check').focus();
     });
   }
 
@@ -354,14 +355,17 @@
   function showUninstall() {
     $('voxa-home').classList.add('hidden');
     $('voxa-setup-root').classList.remove('hidden');
-    showPage('uninstall', 'Uninstall');
-    const cfg = (function () {
+    pages.remote.classList.add('hidden');
+    pages.uninstall.classList.remove('hidden');
+    pages.uninstall.classList.remove('fade');
+    $('crumb').textContent = 'Uninstall';
+    var cfg = (function () {
       try { return JSON.parse(localStorage.getItem(CONFIG_KEY) || 'null'); } catch (e) { return null; }
     })();
-    const modelPath = cfg && cfg.modelPath ? cfg.modelPath : '(' + INTERNAL_ROOT + ' or USB)';
+    var modelPath = cfg && cfg.modelPath ? cfg.modelPath : '(' + INTERNAL_ROOT + ' or USB)';
     $('u-status').textContent = 'Remove Voxa completely?';
     $('u-status').className = 'status';
-    const pre = document.createElement('pre');
+    var pre = document.createElement('pre');
     pre.className = 'cmd';
     pre.textContent = uninstallCommand();
     $('u-detail').innerHTML = '';
@@ -379,16 +383,15 @@
     wipeConfig();
     $('u-status').textContent = 'Voxa reset. Model files remain until you run the removal command.';
     $('u-status').className = 'status ok';
-    // fall straight into the fresh wizard
     setTimeout(function () {
-      showWizard();
+      showHome();
     }, 1200);
   }
 
   // ---------- init + entry ----------
   function init(opts) {
     onReadyCb = opts && opts.onReady || null;
-    ['pick', 'model', 'storage', 'download', 'uninstall'].forEach(function (k) {
+    ['remote', 'uninstall'].forEach(function (k) {
       pages[k] = $('page-' + k);
     });
 
@@ -397,35 +400,11 @@
     $('btn-uninstall-cancel').addEventListener('click', showHome);
     $('btn-uninstall-confirm').addEventListener('click', confirmUninstall);
 
-    $('btn-next').addEventListener('click', function () {
-      if (!currentLang) return;
-      $('btn-next').disabled = true;
-      showPage('model', LABELS[currentLang] + '  ›');
-      buildModelGrid();
+    $('btn-remote-check').addEventListener('click', function () {
+      $('btn-remote-check').disabled = true;
+      attemptSetup('en-us', 'small');
     });
-    $('btn-back').addEventListener('click', function () {
-      $('btn-next').disabled = false;
-      showPage('pick');
-    });
-    $('btn-download').addEventListener('click', function () {
-      if (!currentLang || !currentTier) return;
-      $('btn-download').disabled = true;
-      showPage('storage', LABELS[currentLang] + '  ›  ' + currentTier.toUpperCase() + '  ›');
-      buildStorageGrid();
-    });
-    $('btn-storage-back').addEventListener('click', function () {
-      $('btn-download').disabled = false;
-      showPage('model', LABELS[currentLang] + '  ›');
-    });
-    $('btn-start').addEventListener('click', function () {
-      if (!currentLang || !currentTier) return;
-      showPage('download', LABELS[currentLang] + '  ›  ' + currentTier.toUpperCase());
-      attemptSetup(currentLang, currentTier);
-    });
-    $('btn-recheck').addEventListener('click', function () {
-      attemptSetup(currentLang, currentTier);
-    });
-    $('btn-start-voxa').addEventListener('click', finishToOrb);
+    $('btn-remote-start').addEventListener('click', finishToOrb);
 
     // remote keys: DPAD spatial nav + card activation + Back
     window.addEventListener('keydown', function (e) {
@@ -441,7 +420,7 @@
       }
       if (e.key === 'Enter' || e.keyCode === 13) {
         const el = document.activeElement;
-        if (el && (el.classList.contains('model-card') || el.classList.contains('storage-card'))) {
+        if (el && el.tagName === 'BUTTON') {
           e.preventDefault();
           el.click();
         }
@@ -450,13 +429,7 @@
         e.preventDefault();
         if (!pages.uninstall.classList.contains('hidden')) {
           showHome();
-        } else if (!pages.download.classList.contains('hidden')) {
-          $('btn-storage-back').click();
-        } else if (!pages.storage.classList.contains('hidden')) {
-          $('btn-back').click();
-        } else if (!pages.model.classList.contains('hidden')) {
-          $('btn-back').click();
-        } else if (!pages.pick.classList.contains('hidden')) {
+        } else {
           showHome();
         }
       }
@@ -465,7 +438,7 @@
     // Spatial navigation for the remote DPAD (no mouse cursor on TV).
     function focusables() {
       return Array.prototype.filter.call(
-        document.querySelectorAll('button, .model-card, .storage-card'),
+        document.querySelectorAll('button'),
         function (el) {
           return !el.classList.contains('hidden')
             && el.offsetParent !== null
@@ -509,13 +482,13 @@
       if (best) best.focus();
     }
 
-    // Decide the entry screen: model configured → home; else first-run wizard.
+    // Decide the entry screen: model configured → home; else remote setup page.
     detect().then(function (cfg) {
       if (cfg) {
         saveConfig(cfg.lang || 'en-us', cfg.tier || 'small', cfg.modelPath);
         showHome();
       } else {
-        showWizard();
+        showRemotePage(null);
       }
     });
   }

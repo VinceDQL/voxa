@@ -24,6 +24,13 @@
   background: var(--sw-bg);
   color: var(--sw-text);
   font-family: 'LG Smart UI', 'Segoe UI', sans-serif;
+  transform: scale(1.15); /* Zoom in 15% */
+  transform-origin: center;
+  width: 87%; /* Compensate for scaling to keep layout centered */
+  height: 87%;
+  margin: auto;
+  border-radius: 22px;
+  overflow: hidden;
 }
 
 #voxa-home.hidden,
@@ -426,6 +433,35 @@
   width: 45%;
   height: 55%;
   background: #3c3b6e;
+}
+
+/* ---------- remote setup page ---------- */
+.remote-url {
+  font-size: 34px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  margin: 14px 0 6px;
+}
+
+.remote-url .remote-proto,
+.remote-url .remote-ip {
+  color: var(--sw-focus);
+}
+
+.remote-url .remote-port {
+  color: var(--sw-dim);
+}
+
+.qrcode {
+  margin: 24px auto;
+  min-height: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.qrcode img {
+  image-rendering: pixelated;
 }
 
 /* ---------- shared animation ---------- */

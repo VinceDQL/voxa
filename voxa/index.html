@@ -47,52 +47,21 @@
       </div>
       <span id="crumb"></span>
     </header>
-    <nav id="steps">
-      <span class="step" data-step="pick"><b>1</b> Language</span>
-      <span class="step-arrow">›</span>
-      <span class="step" data-step="model"><b>2</b> Size</span>
-      <span class="step-arrow">›</span>
-      <span class="step" data-step="storage"><b>3</b> Storage</span>
-      <span class="step-arrow">›</span>
-      <span class="step" data-step="download"><b>4</b> Done</span>
-    </nav>
-    <section id="page-pick" class="page hidden">
-      <h1>Choose your language</h1>
-      <p class="hint">Voxa will listen for this language. You can rerun setup to change it.</p>
-      <div id="lang-grid" class="lang-grid"></div>
-      <div class="btn-row">
-        <button type="button" id="btn-next" class="btn btn-primary" disabled>Next</button>
+    <section id="page-remote" class="page hidden">
+      <h1>Remote Setup</h1>
+      <p id="remote-hint" class="hint">Open this address on a phone or laptop on the same Wi-Fi
+        to download and install the voice model for Voxa.</p>
+      <div id="remote-url-wrap">
+        <span id="remote-proto">http://</span>
+        <span id="remote-ip">0.0.0.0</span>
+        <span id="remote-port">:1010</span>
       </div>
-    </section>
-    <section id="page-model" class="page hidden">
-      <h1>Choose model size</h1>
-      <p class="hint">Small models (~40–70 MB) run fully on the TV. Medium models (~1 GB) are
-        more accurate but need a USB drive.</p>
-      <div id="model-grid" class="model-grid"></div>
+      <div id="qrcode" class="qrcode"></div>
+      <div id="remote-status" class="status"></div>
+      <div id="remote-note" class="note"></div>
       <div class="btn-row">
-        <button type="button" id="btn-back" class="btn">Back</button>
-        <button type="button" id="btn-download" class="btn btn-primary" disabled>Continue</button>
-      </div>
-    </section>
-    <section id="page-storage" class="page hidden">
-      <h1>Where should the model live?</h1>
-      <p class="hint">The model is stored on the TV once. It is not bundled with the app.</p>
-      <div id="storage-grid" class="storage-grid"></div>
-      <div class="btn-row">
-        <button type="button" id="btn-storage-back" class="btn">Back</button>
-        <button type="button" id="btn-start" class="btn btn-primary" disabled>Continue</button>
-      </div>
-    </section>
-    <section id="page-download" class="page hidden">
-      <h1>Model setup</h1>
-      <div id="status" class="status"></div>
-      <div class="progress-wrap"><div id="progress-fill"></div></div>
-      <div id="pct"></div>
-      <div id="detail"></div>
-      <div id="note" class="note"></div>
-      <div class="btn-row">
-        <button type="button" id="btn-recheck" class="btn">Check again</button>
-        <button type="button" id="btn-start-voxa" class="btn btn-primary hidden">Start Voxa</button>
+        <button type="button" id="btn-remote-check" class="btn">Check again</button>
+        <button type="button" id="btn-remote-start" class="btn btn-primary hidden">Start Voxa</button>
       </div>
     </section>
     <section id="page-uninstall" class="page hidden">
@@ -113,6 +82,7 @@
   <script src="js/voice-sound.js"></script>
   <script src="js/voice-overlay.js"></script>
   <script src="js/voice-worker-bridge.js"></script>
+  <script src="vendor/qrcode.js"></script>
   <script src="js/setup-wizard.js"></script>
   <script src="js/main.js"></script>
 </body>

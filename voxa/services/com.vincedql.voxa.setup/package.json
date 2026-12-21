@@ -1,0 +1,9 @@
+{
+  "name": "com.vincedql.voxa.setup",
+  "version": "1.0.0",
+  "description": "Voxa remote setup service",
+  "main": "webos-service.js",
+  "dependencies": {
+    "webos-service": "latest"
+  }
+}
