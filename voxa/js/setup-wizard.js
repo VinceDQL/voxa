@@ -171,11 +171,29 @@
   // (http://127.0.0.1:1010/status) reports it via os.networkInterfaces().
   // Fallback for browser preview: host-candidate parse from an
   // RTCPeerConnection (works in browsers, not on webOS file:// pages).
+  // webOS JS services only start when an LS2 call arrives. Nothing else
+  // wakes com.vincedql.voxa.setup, so without this ping port 1010 never
+  // listens and the phone page loads nothing. Sent over the SSAP WebSocket.
+  function wakeService() {
+    try {
+      if (!window.voxaSsap || typeof window.voxaSsap.call !== 'function') return;
+      var ready = window.voxaSsap.isConnected && window.voxaSsap.isConnected()
+        ? Promise.resolve() : window.voxaSsap.connect();
+      ready.then(function () {
+        return window.voxaSsap.call('luna://com.vincedql.voxa.setup/ping', {});
+      }).catch(function () { /* service may already be up or SSAP busy */ });
+    } catch (e) { /* non-fatal */ }
+  }
+
   function detectIp() {
     if (window.location.protocol === 'file:') {
-      // On-TV: the service is the only reliable source. Poll briefly —
-      // the JS service may still be starting when the app launches.
-      return pollServiceIp(0);
+      // On-TV: wake the setup service, then race its /status against SSAP
+      // so a slow service start can't stall detection.
+      wakeService();
+      return Promise.race([
+        pollServiceIp(0),
+        fetchIp().then(function (ip) { return ip; }),
+      ]);
     }
     return Promise.race([
       pollServiceIp(0).then(function (ip) { return ip || rtcDetect(); }),
@@ -558,7 +576,7 @@
       } else {
         // Resolve the TV's IP (setup service, then SSAP poll as fallback)
         // before rendering, so the QR code can show the real address.
-        detectIp().then(function (ip) { showRemotePage(ip); });
+        detectIp().then(function (ip) { showRemotePage(ip); }).catch(function () { showRemotePage(null); });
       }
     });
   }
