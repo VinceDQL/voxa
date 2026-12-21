@@ -24,10 +24,10 @@
   background: var(--sw-bg);
   color: var(--sw-text);
   font-family: 'LG Smart UI', 'Segoe UI', sans-serif;
-  transform: scale(1.15); /* Zoom in 15% */
+  transform: scale(1.6); /* Zoomed-in UI for TV viewing distance */
   transform-origin: center;
-  width: 87%; /* Compensate for scaling to keep layout centered */
-  height: 87%;
+  width: 62.5%; /* Compensate for scaling to keep layout centered */
+  height: 62.5%;
   margin: auto;
   border-radius: 22px;
   overflow: hidden;
@@ -437,7 +437,7 @@
 
 /* ---------- remote setup page ---------- */
 .remote-url {
-  font-size: 34px;
+  font-size: 44px;
   font-weight: 700;
   letter-spacing: 1px;
   margin: 14px 0 6px;
@@ -454,7 +454,7 @@
 
 .qrcode {
   margin: 24px auto;
-  min-height: 220px;
+  min-height: 280px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -462,6 +462,8 @@
 
 .qrcode img {
   image-rendering: pixelated;
+  width: 260px;
+  height: 260px;
 }
 
 /* ---------- shared animation ---------- */

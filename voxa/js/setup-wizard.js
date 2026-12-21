@@ -253,8 +253,15 @@
           done(null);
           return;
         }
-        window.voxaSsap
-          .call('ssap://com.webos.service.connectionmanager/getStatus', {})
+        // call() rejects immediately when the socket isn't open, so make sure
+        // SSAP is connected before asking for the IP.
+        var ready = window.voxaSsap.isConnected
+          ? (window.voxaSsap.isConnected() ? Promise.resolve() : window.voxaSsap.connect())
+          : Promise.resolve();
+        ready
+          .then(function () {
+            return window.voxaSsap.call('ssap://com.webos.service.connectionmanager/getStatus', {});
+          })
           .then(function (st) {
             var ip = st && (st.ipAddress || (st.network && st.network.ipAddress));
             done(ip || null);
