@@ -123,17 +123,23 @@
     grid.innerHTML = '';
     Object.keys(MODELS).forEach(function (lang) {
       const btn = document.createElement('button');
+      btn.type = 'button';
       btn.className = 'lang-btn';
+      btn.setAttribute('tabindex', '0');
       btn.dataset.lang = lang;
       btn.innerHTML = FLAGS[lang] + '<div class="lang-name">'
         + LABELS[lang] + '</div>';
-      btn.addEventListener('click', function () {
+      const select = function () {
         document.querySelectorAll('.lang-btn').forEach(function (b) {
           b.classList.remove('selected');
         });
         btn.classList.add('selected');
         currentLang = lang;
         $('btn-next').disabled = false;
+      };
+      btn.addEventListener('click', select);
+      btn.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(); }
       });
       grid.appendChild(btn);
     });
@@ -294,15 +300,28 @@
 
   // ---------- model detection + install flow ----------
   function checkModelAlreadyInstalled() {
-    // main app reads this same file; if it parses, the model is in place
+    // Detection, in order of certainty:
+    // 1) voxa.json (written by the SSH command) — also tells us lang/tier.
+    // 2) The model dir itself: every Vosk model zip contains <dir>/am/
+    //    or <dir>/final.mdl — probing the dir catches models installed by
+    //    filemanager or manually, where voxa.json was never written.
+    const root = storageRoot();
     const m = MODELS[currentLang][currentTier];
-    return fetch('file://' + storageRoot() + '/voxa.json', { cache: 'no-store' })
+    const dirProbe = fetch('file://' + root + '/' + m.dir + '/final.mdl', { method: 'HEAD', cache: 'no-store' })
+      .then(function (r) {
+        return r.ok ? { modelPath: root + '/' + m.dir } : null;
+      })
+      .catch(function () { return null; });
+    return fetch('file://' + root + '/voxa.json', { cache: 'no-store' })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (cfg) {
         if (cfg && cfg.modelPath) return cfg;
         return null;
       })
-      .catch(function () { return null; });
+      .catch(function () { return null; })
+      .then(function (cfg) {
+        return cfg || dirProbe;
+      });
   }
 
   function sshCommand(lang, tier) {
@@ -466,21 +485,38 @@
       focusables().forEach(function (cand) {
         if (cand === el) return;
         const r = cand.getBoundingClientRect();
-        // distance from the current element's edge, per axis (negative = overlap)
-        const gapX = r.left > from.right ? r.left - from.right
-                   : from.left > r.right ? from.left - r.right : 0;
-        const gapY = r.top > from.bottom ? r.top - from.bottom
-                   : from.top > r.bottom ? from.top - r.bottom : 0;
+        // Signed edge-gap per axis: positive = candidate is in that
+        // direction, negative = candidate is in the opposite direction,
+        // 0 = rows/columns overlap.
+        const gapRight = r.left - from.right;   // >0: cand is to the right
+        const gapLeft  = from.left - r.right;   // >0: cand is to the left
+        const gapDown  = r.top - from.bottom;   // >0: cand is below
+        const gapUp    = from.top - r.bottom;   // >0: cand is above
+        const overlapX = Math.min(from.right, r.right) - Math.max(from.left, r.left);
+        const overlapY = Math.min(from.bottom, r.bottom) - Math.max(from.top, r.top);
         let primary, cross;
-        if (dir === 'left')  { primary = -gapX; cross = gapY; }
-        if (dir === 'right') { primary = gapX;  cross = gapY; }
-        if (dir === 'up')    { primary = -gapY; cross = gapX; }
-        if (dir === 'down')  { primary = gapY;  cross = gapX; }
-        if (primary <= 0 && !(primary === 0 && cross > 0)) return;
-        // Edge-gap distance: a neighbour in a row/column wins over anything
-        // diagonal, so pressing right from a card picks the card beside it
-        // (never the action buttons below). Same-axis overlap counts as 0.
-        const score = Math.max(primary, 0) + cross * 3;
+        if (dir === 'right') { primary = gapRight; cross = Math.max(gapUp, gapDown, 0); }
+        if (dir === 'left')  { primary = gapLeft;  cross = Math.max(gapUp, gapDown, 0); }
+        if (dir === 'down')  { primary = gapDown;  cross = Math.max(gapLeft, gapRight, 0); }
+        if (dir === 'up')    { primary = gapUp;    cross = Math.max(gapLeft, gapRight, 0); }
+        // Reject anything behind the movement direction (negative gap means
+        // the candidate overlaps or sits opposite to where we're heading).
+        if (primary < 0 && cross > 0) return;
+        if (primary <= 0 && cross === 0 && (primary < 0 || true)) {
+          // directly overlapping/at same position: skip self-like candidates
+          if (primary < 0) return;
+        }
+        // Directional edge-gap score: nearest element ahead in the pressed
+        // direction wins. Overlap on the cross axis ranks a same-row/column
+        // neighbour above anything diagonal. Center distance on the cross
+        // axis breaks ties (down from the right card → right button).
+        const cFrom = dir === 'up' || dir === 'down'
+          ? from.left + from.width / 2 : from.top + from.height / 2;
+        const cCand = dir === 'up' || dir === 'down'
+          ? r.left + r.width / 2 : r.top + r.height / 2;
+        const score = Math.max(primary, 0) + cross * 3
+          + Math.max(-primary, 0) // partial overlap still counts distance
+          + Math.abs(cCand - cFrom) * 0.01;
         if (score < bestScore) { bestScore = score; best = cand; }
       });
       if (best) best.focus();
