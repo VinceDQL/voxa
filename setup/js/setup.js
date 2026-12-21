@@ -31,7 +31,7 @@
     },
     'de-de': {
       small:  { file: 'vosk-model-small-de-0.15.zip', sizeMB: 34, dir: 'vosk-model-small-de-0.15' },
-      medium: { file: 'vosk-model-de-0.15.zip', sizeMB: 900, dir: 'vosk-model-de-0.15' },
+      medium: { file: 'vosk-model-de-0.21.zip', sizeMB: 950, dir: 'vosk-model-de-0.21' },
     },
     'es-es': {
       small:  { file: 'vosk-model-small-es-0.42.zip', sizeMB: 46, dir: 'vosk-model-small-es-0.42' },
@@ -49,6 +49,15 @@
     'de-de': 'Deutsch',
     'es-es': 'Español',
     'it-it': 'Italiano',
+  };
+
+  // CSS-drawn flags (emoji flags are missing from webOS TV fonts)
+  const FLAGS = {
+    'en-us': '<span class="flag"><span class="flag-us"></span></span>',
+    'fr-fr': '<span class="flag"><i style="background:#0055A4"></i><i style="background:#fff"></i><i style="background:#EF4135"></i></span>',
+    'de-de': '<span class="flag"><i style="background:#000"></i><i style="background:#DD0000"></i><i style="background:#FFCE00"></i></span>',
+    'es-es': '<span class="flag"><i class="v" style="background:#AA151B"></i><i class="v mid" style="background:#F1BF00"></i><i class="v" style="background:#AA151B"></i></span>',
+    'it-it': '<span class="flag"><i style="background:#009246"></i><i style="background:#fff"></i><i style="background:#CE2B37"></i></span>',
   };
 
   const INTERNAL_ROOT = '/opt/voxa/models';
@@ -81,6 +90,13 @@
     });
     pages[name].classList.remove('hidden');
     $('crumb').textContent = crumb || '';
+    document.querySelectorAll('#steps .step').forEach(function (s) {
+      const order = ['pick', 'model', 'storage', 'download'];
+      const idx = order.indexOf(name);
+      const my = order.indexOf(s.dataset.step);
+      s.classList.toggle('active', my === idx);
+      s.classList.toggle('done', my < idx);
+    });
     requestAnimationFrame(function () {
       pages[name].classList.add('fade');
       // focus the page's first actionable element so the remote works at once
@@ -109,7 +125,7 @@
       const btn = document.createElement('button');
       btn.className = 'lang-btn';
       btn.dataset.lang = lang;
-      btn.innerHTML = '<div class="lang-flag"></div><div class="lang-name">'
+      btn.innerHTML = FLAGS[lang] + '<div class="lang-name">'
         + LABELS[lang] + '</div>';
       btn.addEventListener('click', function () {
         document.querySelectorAll('.lang-btn').forEach(function (b) {
@@ -324,17 +340,18 @@
         return;
       }
       // no model: show the exact one-liner to run from the laptop
-      setStatus('One-time download needed');
+      setStatus('One-time setup needed — model not found yet');
       setDetail('');
       const pre = document.createElement('pre');
       pre.className = 'cmd';
       pre.textContent = sshCommand(lang, tier);
       $('detail').innerHTML = '';
       $('detail').appendChild(pre);
-      setNote('Voxa cannot download over 1 GB by itself on webOS. Run the command above '
-        + 'from your laptop (ssh root@TV-IP, or the repo\'s install.sh), then press '
-        + '"Check again". Or run it with filemanager2 on the TV: download '
-        + BASE + m_file(lang, tier) + ' to ' + storageRoot() + ' and unzip there.');
+      setNote('Voxa needs the voice model file on the TV once. Two ways to do it:\n'
+        + '1. Easiest — open the file manager app on this TV (e.g. filemanager2), '
+        + 'download ' + BASE + m_file(lang, tier) + ' and unzip it into ' + storageRoot() + '.\n'
+        + '2. Or run the command above from your laptop while the TV is on the same network, '
+        + 'then press "Check again".');
       $('btn-recheck').disabled = false;
       $('btn-recheck').focus();
     });
@@ -444,25 +461,26 @@
         return;
       }
       const from = el.getBoundingClientRect();
-      const cx = from.left + from.width / 2;
-      const cy = from.top + from.height / 2;
       let best = null;
       let bestScore = Infinity;
       focusables().forEach(function (cand) {
         if (cand === el) return;
         const r = cand.getBoundingClientRect();
-        const nx = r.left + r.width / 2;
-        const ny = r.top + r.height / 2;
-        const dx = nx - cx;
-        const dy = ny - cy;
-        // primary axis distance; elements behind are heavily penalized
+        // distance from the current element's edge, per axis (negative = overlap)
+        const gapX = r.left > from.right ? r.left - from.right
+                   : from.left > r.right ? from.left - r.right : 0;
+        const gapY = r.top > from.bottom ? r.top - from.bottom
+                   : from.top > r.bottom ? from.top - r.bottom : 0;
         let primary, cross;
-        if (dir === 'left')  { primary = -dx; cross = Math.abs(dy); }
-        if (dir === 'right') { primary = dx;  cross = Math.abs(dy); }
-        if (dir === 'up')    { primary = -dy; cross = Math.abs(dx); }
-        if (dir === 'down')  { primary = dy;  cross = Math.abs(dx); }
-        if (primary <= 0) return;
-        const score = primary + cross * 2.5;
+        if (dir === 'left')  { primary = -gapX; cross = gapY; }
+        if (dir === 'right') { primary = gapX;  cross = gapY; }
+        if (dir === 'up')    { primary = -gapY; cross = gapX; }
+        if (dir === 'down')  { primary = gapY;  cross = gapX; }
+        if (primary <= 0 && !(primary === 0 && cross > 0)) return;
+        // Edge-gap distance: a neighbour in a row/column wins over anything
+        // diagonal, so pressing right from a card picks the card beside it
+        // (never the action buttons below). Same-axis overlap counts as 0.
+        const score = Math.max(primary, 0) + cross * 3;
         if (score < bestScore) { bestScore = score; best = cand; }
       });
       if (best) best.focus();

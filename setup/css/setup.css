@@ -36,17 +36,14 @@ html, body {
   padding: 48px 72px;
 }
 
-.header { display: flex; align-items: center; gap: 16px; margin-bottom: 40px; }
-.orb {
-  width: 56px; height: 56px; border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
-  display: grid; place-items: center; font-weight: 800; font-size: 26px;
-  color: #fff;
-  box-shadow: 0 0 28px rgba(139, 61, 214, 0.55);
-}
-.wordmark { font-size: 30px; font-weight: 800; letter-spacing: -0.5px; color: #fff; }
-.wordmark .sub { font-weight: 400; font-size: 20px; color: var(--muted); }
+.header { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
+.brand { display: flex; align-items: center; gap: 16px; }
+.steps { display: flex; align-items: center; gap: 8px; margin: 0 0 24px 0; font-size: 15px; color: var(--muted); }
 .crumb { margin-left: auto; color: var(--muted); font-size: 16px; letter-spacing: 2px; }
+.steps .step { opacity: 0.5; padding: 4px 12px; border-radius: 999px; transition: opacity .15s; white-space: nowrap; }
+.steps .step.done { opacity: 0.85; color: var(--accent-2); }
+.steps .step.active { opacity: 1; color: #fff; background: rgba(139, 61, 214, 0.4); font-weight: 700; }
+.steps .step-sep { opacity: 0.4; }
 
 main.page { flex: 1; display: flex; flex-direction: column; gap: 22px; min-height: 0; }
 main.page.hidden { display: none; }
@@ -95,7 +92,35 @@ main.page.hidden { display: none; }
 }
 .lang-btn.selected { border-color: var(--accent-2); background: #2a1b40; }
 .lang-btn.selected::after { content: '✓'; margin-left: auto; color: var(--accent-2); font-weight: 800; font-size: 24px; }
-.lang-flag { width: 40px; height: 28px; border-radius: 5px; background: var(--border); flex-shrink: 0; }
+/* CSS-drawn flags — emoji flags are missing from webOS TV fonts */
+.flag {
+  width: 44px; height: 30px; border-radius: 5px; overflow: hidden;
+  display: flex; flex-direction: column; flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  position: relative;
+}
+.flag i { flex: 1; display: block; }
+.flag i.v { width: 33.4%; height: 100%; flex: none; }
+.flag i.v.mid { width: 33.4%; }
+.flag i.v:not(.mid) { position: absolute; top: 0; height: 100%; }
+.flag i.v:not(.mid):first-child { left: 0; }
+.flag i.v:not(.mid):last-child { right: 0; }
+.flag-us {
+  flex: 1; display: block;
+  background: repeating-linear-gradient(
+    to bottom,
+    #B22234 0, #B22234 3.84px, #fff 3.84px, #fff 7.7px
+  );
+  position: relative;
+}
+.flag-us::before {
+  content: '';
+  position: absolute; top: 0; left: 0;
+  width: 45%; height: 54%;
+  background: #3C3B6E;
+}
+
+/* language grid */
 .lang-name { font-weight: 700; font-size: 22px; }
 
 /* model grid */
