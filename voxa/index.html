@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Voxa</title>
+  <link rel="stylesheet" href="css/voice-overlay.css">
+</head>
+<body>
+  <div id="voxa-root">
+    <div id="voxa-backdrop"></div>
+    <div id="voxa-orb-stage">
+      <div id="voxa-orb" class="orb-idle">
+        <div class="orb-blob blob-1"></div>
+        <div class="orb-blob blob-2"></div>
+        <div class="orb-blob blob-3"></div>
+        <div class="orb-blob blob-4"></div>
+        <div class="orb-blob blob-5"></div>
+        <div class="orb-ripple ripple-1"></div>
+        <div class="orb-ripple ripple-2"></div>
+        <div class="orb-ripple ripple-3"></div>
+        <div id="voxa-countdown-ring"></div>
+      </div>
+    </div>
+    <div id="voxa-wordmark">Voxa</div>
+    <div id="voxa-state-word"></div>
+    <div id="voxa-caption"></div>
+    <div id="voxa-answer"></div>
+  </div>
+  <script src="vendor/fuse.basic.min.js"></script>
+  <script src="vendor/vosk.js"></script>
+  <script src="js/ssap-client.js"></script>
+  <script src="js/intent-parser.js"></script>
+  <script src="js/voice-sound.js"></script>
+  <script src="js/voice-overlay.js"></script>
+  <script src="js/voice-worker-bridge.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

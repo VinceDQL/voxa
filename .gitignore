@@ -1,0 +1,13 @@
+# Build artifacts
+*.ipk
+
+# Vosk models — downloaded at setup, never bundled
+assets/model/
+voxa/assets/model/
+_dl/
+*.zip
+*.tar.gz
+
+# OS noise
+Thumbs.db
+.DS_Store

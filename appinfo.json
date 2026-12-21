@@ -1,0 +1,11 @@
+{
+  "id": "com.vincedql.voxa",
+  "version": "1.0.0",
+  "vendor": "VinceDQL",
+  "type": "web",
+  "main": "index.html",
+  "title": "Voxa",
+  "icon": "icon.png",
+  "requiredPermissions": ["audio.capture"],
+  "requiredACG": []
+}

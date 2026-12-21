@@ -1,0 +1,41 @@
+name: Release models-v1
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. models-v1)'
+        required: true
+        default: 'models-v1'
+      upload_models:
+        description: 'Also upload model zips as release assets'
+        required: false
+        default: 'false'
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Create GitHub Release
+        id: create_release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || 'models-v1' }}
+          name: Voxa models ${{ github.event.inputs.tag || 'models-v1' }}
+          body: |
+            Offline Vosk voice models for Voxa (com.vincedql.voxa).
+            Download once at setup via scripts/download-model.sh or the Voxa Setup app.
+            Small (~50-68 MB) or medium (~900-1500 MB).
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload model assets (optional)
+        if: ${{ github.event.inputs.upload_models == 'true' }}
+        run: |
+          echo "Add model zips to this repo (or attach manually via the Releases UI)."
+          echo "Assets are NOT stored in git — keep the repo lightweight."
